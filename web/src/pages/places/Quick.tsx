@@ -9,7 +9,7 @@ import { link } from '../../links';
 import type { Device, Rack } from '../../types';
 import { Button, FormModal, SelectField, Spinner, TextField, message, useLoad, useToast } from '../../ui';
 import type { PlaceOption } from '../devices/DeviceForm';
-import { useDeviceTypes } from './common';
+import { prettyPath, useDeviceTypes } from './common';
 import { LocationForm } from './Locations';
 import { RackForm } from './Rack';
 
@@ -276,4 +276,85 @@ export async function saveShelfOrder(shelfId: number, ordered: Device[]): Promis
       await api.patch(`/api/devices/${d.id}`, { placement: { type: 'tray', tray_id: shelfId, position: i + 1 } });
     }
   }
+}
+
+/** Puts one device somewhere: in a rack at a U, or in a room. Offers only
+ * the kinds of place its type can go. */
+export function PlaceDevice({ projectId, device, onClose, onSaved }: { projectId: number; device: Device; onClose: () => void; onSaved: (d: Device) => void }) {
+  const toast = useToast();
+  const types = useDeviceTypes(projectId);
+  const places = useLoad(() => api.get<PlaceOption[]>(`/api/projects/${projectId}/places`), [projectId]);
+  const kind = types.data?.find((t) => t.id === device.device_type.id)?.placement;
+  const canRack = kind === 'rack' || kind === 'either' || kind === 'tray';
+  const canRoom = kind === 'floor' || kind === 'either';
+  const [where, setWhere] = useState<'rack' | 'room'>('rack');
+  const [rackId, setRackId] = useState('');
+  const [roomId, setRoomId] = useState('');
+  const [u, setU] = useState('');
+  const [face, setFace] = useState<'front' | 'rear' | 'both'>('front');
+  const racks = (places.data ?? []).filter((p) => p.kind === 'rack').map((p) => ({ id: p.id, label: prettyPath(p.path) }));
+  const rooms = roomChoices(places.data ?? []);
+  const mode = canRack && (!canRoom || where === 'rack') ? 'rack' : 'room';
+  useEffect(() => {
+    if (!rackId && racks.length) setRackId(String(racks[0].id));
+    if (!roomId && rooms.length) setRoomId(String(rooms[0].id));
+  }, [racks.length, rooms.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!places.data || !types.data) return null;
+  return (
+    <FormModal
+      title={`Place ${device.code}${device.name ? ` · ${device.name}` : ''}`}
+      submitLabel="Place it"
+      onClose={onClose}
+      onSubmit={async () => {
+        const placement =
+          mode === 'rack'
+            ? { type: 'rack', rack_id: Number(rackId), u: u ? Number(u) : null, face, mount: 'full_width' }
+            : { type: 'room', room_id: Number(roomId), x: null, y: null, rotation: null };
+        if (mode === 'rack' && !rackId) throw new Error('Add a rack first');
+        if (mode === 'room' && !roomId) throw new Error('Add a location first');
+        const d = await api.patch<Device>(`/api/devices/${device.id}`, { placement });
+        toast.ok(`Placed ${d.code}`);
+        onSaved(d);
+      }}
+    >
+      {canRack && canRoom && (
+        <SelectField
+          label="Where does it go?"
+          value={where}
+          onChange={(e) => setWhere(e.target.value as 'rack' | 'room')}
+          options={[
+            { value: 'rack', label: 'In a rack' },
+            { value: 'room', label: 'In a room (not in a rack)' },
+          ]}
+        />
+      )}
+      {mode === 'rack' ? (
+        racks.length === 0 ? (
+          <p className="small muted">There are no racks yet. Add one from the Overview or a location, then come back.</p>
+        ) : (
+          <>
+            <SelectField label="Rack" value={rackId} onChange={(e) => setRackId(e.target.value)} options={racks.map((r) => ({ value: String(r.id), label: r.label }))} />
+            <div className="grid-2">
+              <TextField label="Position (U)" type="number" min={1} step={0.5} value={u} onChange={(e) => setU(e.target.value)} hint="Its lowest U. Empty: in the rack, position not known yet" />
+              <SelectField
+                label="Face"
+                value={face}
+                onChange={(e) => setFace(e.target.value as typeof face)}
+                options={[
+                  { value: 'front', label: 'Front' },
+                  { value: 'rear', label: 'Rear' },
+                  { value: 'both', label: 'Full depth (front and rear)' },
+                ]}
+              />
+            </div>
+            <p className="small muted">To put it on a shelf, open the rack and click the shelf.</p>
+          </>
+        )
+      ) : rooms.length === 0 ? (
+        <p className="small muted">There are no locations yet. Add one first.</p>
+      ) : (
+        <SelectField label="Where" value={roomId} onChange={(e) => setRoomId(e.target.value)} options={rooms.map((r) => ({ value: String(r.id), label: r.label }))} />
+      )}
+    </FormModal>
+  );
 }

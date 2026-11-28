@@ -5,20 +5,107 @@ import { api } from '../../api';
 import type { DeviceType, TemplateSummary } from '../../types';
 import { Checkbox, FormModal, TextField, useLoad } from '../../ui';
 
+/** A code from a name, as Rackpath suggests it: "Living room" → LIVING-ROOM
+ * (uppercase letters and digits, other characters as one dash, at most 16). */
+export function codeFromName(name: string, max = 16): string {
+  return name
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, max)
+    .replace(/-+$/, '');
+}
+
+/** Path parts worth showing. A location's automatic floor 0 and DEFAULT
+ * room ("HOUSE/0/DEFAULT/RK01") add nothing on a one-floor site, so they're
+ * left out ("HOUSE/RK01"). Returns each kept part with its original index. */
+export function visibleParts(parts: string[]): { part: string; index: number }[] {
+  return parts
+    .map((part, index) => ({ part, index }))
+    .filter(({ part, index }) => {
+      const isDefaultRoom = part === 'DEFAULT' && index === 2 && parts[1] === '0';
+      const isFloorZero = index === 1 && part === '0' && parts[2] === 'DEFAULT';
+      return !isDefaultRoom && !isFloorZero;
+    });
+}
+
+/** A path for display, without the project code and the automatic floor
+ * and room: "HOME/HOUSE/0/DEFAULT/RK01/SW01" → "HOUSE / RK01 / SW01". */
+export function prettyPath(path: string): string {
+  return visibleParts(path.split('/').slice(1))
+    .map((p) => p.part)
+    .join(' / ');
+}
+
 /** Breadcrumbs from a server path ("PROJ/LOC/FL/ROOM"), linking the
  * segments whose pages are known. The first segment (project) is skipped. */
 export function Crumbs({ path, links }: { path?: string; links: (string | undefined)[] }) {
   if (!path) return null;
   const parts = path.split('/').slice(1);
+  const shown = visibleParts(parts);
   return (
     <nav className="crumbs" aria-label="Breadcrumbs">
-      {parts.map((p, i) => (
-        <span key={i}>
+      {shown.map(({ part, index }, i) => (
+        <span key={index}>
           {i > 0 && <span aria-hidden> / </span>}
-          {links[i] && i < parts.length - 1 ? <Link to={links[i]!}>{p}</Link> : <span>{p}</span>}
+          {links[index] && index < parts.length - 1 ? <Link to={links[index]!}>{part}</Link> : <span>{part}</span>}
         </span>
       ))}
     </nav>
+  );
+}
+
+/** Name first, then a code that follows the name until it's edited. */
+export function NameAndCode({
+  name,
+  code,
+  onName,
+  onCode,
+  nameLabel = 'Name',
+  nameHint,
+  codeHint = 'Filled in from the name; change it if you like',
+  placeholder,
+  autoCode = true,
+  nameRequired = true,
+}: {
+  name: string;
+  code: string;
+  onName: (v: string) => void;
+  onCode: (v: string) => void;
+  nameLabel?: string;
+  nameHint?: string;
+  codeHint?: string;
+  placeholder?: string;
+  /** False when editing: the code no longer follows the name. */
+  autoCode?: boolean;
+  nameRequired?: boolean;
+}) {
+  const [touched, setTouched] = useState(!autoCode);
+  return (
+    <div className="grid-2">
+      <TextField
+        label={nameLabel}
+        hint={nameHint}
+        placeholder={placeholder}
+        required={nameRequired}
+        value={name}
+        onChange={(e) => {
+          onName(e.target.value);
+          if (!touched) onCode(codeFromName(e.target.value));
+        }}
+      />
+      <TextField
+        label="Code"
+        hint={codeHint}
+        required
+        maxLength={16}
+        value={code}
+        onChange={(e) => {
+          setTouched(true);
+          onCode(e.target.value.toUpperCase());
+        }}
+      />
+    </div>
   );
 }
 

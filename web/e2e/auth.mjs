@@ -23,16 +23,19 @@ export default function (test, { base, password, shots }) {
   });
 
   test('create a project and land on it', async (page) => {
-    await page.getByRole('button', { name: 'New project' }).click();
+    // No projects yet: the page asks for the first one right away.
+    const first = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Name your first project' }) });
     // Typed key by key, as a person does: every keystroke re-renders the
     // form, and focus must stay in the field being typed in.
-    await page.getByLabel('Code').click();
-    await page.keyboard.type('acme');
-    await page.getByLabel('Name').click();
+    await first.getByLabel('Name').click();
     await page.keyboard.type('Acme Corp');
-    assert.equal(await page.getByLabel('Code').inputValue(), 'ACME'); // codes are capitals
-    assert.equal(await page.getByLabel('Name').inputValue(), 'Acme Corp');
-    await page.getByRole('button', { name: 'Create' }).click();
+    assert.equal(await first.getByLabel('Code').inputValue(), 'ACME-CORP', 'the code follows the name');
+    await first.getByLabel('Code').fill('');
+    await first.getByLabel('Code').click();
+    await page.keyboard.type('acme');
+    assert.equal(await first.getByLabel('Code').inputValue(), 'ACME'); // codes are capitals
+    assert.equal(await first.getByLabel('Name').inputValue(), 'Acme Corp');
+    await first.getByRole('button', { name: 'Create project' }).click();
     await page.getByRole('heading', { name: 'Acme Corp' }).waitFor();
     assert.equal(await page.getByLabel('Project').inputValue(), page.url().split('/p/')[1]);
     await snap(page, 'project-home');

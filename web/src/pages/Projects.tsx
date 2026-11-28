@@ -4,7 +4,8 @@ import { Plus } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import type { Project } from '../types';
-import { Button, Empty, ErrorBox, FormModal, PageHeader, Spinner, TextArea, TextField, useLoad } from '../ui';
+import { Button, Card, Empty, ErrorBox, FormModal, PageHeader, Spinner, TextArea, message, useLoad } from '../ui';
+import { NameAndCode } from './places/common';
 
 export function ProjectsPage() {
   const { me } = useAuth();
@@ -27,9 +28,12 @@ export function ProjectsPage() {
       />
       <ErrorBox error={projects.error} onRetry={projects.reload} />
       {projects.loading && !projects.data && <Spinner />}
-      {projects.data?.length === 0 && (
-        <Empty title="No projects yet">{me?.is_account_admin ? 'Create the first one to start documenting.' : 'Ask an administrator for access to a project.'}</Empty>
-      )}
+      {projects.data?.length === 0 &&
+        (me?.is_account_admin ? (
+          <FirstProject onCreated={(id) => nav(`/p/${id}`)} />
+        ) : (
+          <Empty title="No projects yet">Ask an administrator for access to a project.</Empty>
+        ))}
       <div className="grid-3">
         {projects.data?.map((p) => (
           <button key={p.id} className="card" style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }} onClick={() => nav(`/p/${p.id}`)}>
@@ -52,11 +56,55 @@ export function ProjectsPage() {
             projects.reload();
           }}
         >
-          <TextField label="Code" hint="Short and unique, e.g. ACME. It starts every path: ACME/HQ/2/MDF/RK01" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} required />
-          <TextField label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required />
+          <NameAndCode
+            name={f.name}
+            code={f.code}
+            onName={(name) => setF((v) => ({ ...v, name }))}
+            onCode={(code) => setF((v) => ({ ...v, code }))}
+            placeholder="e.g. Home, Acme Corp"
+            codeHint="Short; it starts every path, e.g. ACME/HQ/RK01"
+          />
           <TextArea label="Description" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </FormModal>
       )}
     </div>
+  );
+}
+
+/** The first project, asked for right away instead of an empty page. */
+function FirstProject({ onCreated }: { onCreated: (id: number) => void }) {
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card title="Name your first project" className="first-project">
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError(null);
+          try {
+            const p = await api.post<Project>('/api/projects', { code, name });
+            onCreated(p.id);
+          } catch (err) {
+            setError(message(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <p className="small muted">
+          A project holds everything you document: places, racks, devices, cables and IP addresses. Most people need one, e.g. "Home" or your company. You can add more
+          later.
+        </p>
+        <NameAndCode name={name} code={code} onName={setName} onCode={setCode} placeholder="e.g. Home" codeHint="Short; it starts every path" />
+        <ErrorBox error={error} />
+        <div>
+          <Button variant="primary" type="submit" busy={busy} disabled={!name.trim() || !code}>Create project</Button>
+        </div>
+      </form>
+    </Card>
   );
 }

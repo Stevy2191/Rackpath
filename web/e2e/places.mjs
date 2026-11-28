@@ -100,7 +100,8 @@ export default function (test, { base, shots }) {
     await page.locator('.rack-device[data-device=SW01]').waitFor();
 
     await page.getByRole('button', { name: 'Add device' }).click();
-    await page.getByRole('tab', { name: /From a template/ }).click();
+    await dlg.getByLabel('Type').selectOption({ label: 'Switch' });
+    await dlg.getByLabel('Template (optional)').selectOption({ index: 1 });
     await dlg.getByLabel('Lowest U').fill('20');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -208,6 +209,7 @@ function png(w, h) {
     await snap(page, 'location-site');
     // A US phone number is formatted when the field is left, and saved so.
     await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByText(/More details \(optional\)/).click();
     const phone = page.getByLabel('Phone');
     await phone.fill('979.203.4748');
     await phone.press('Tab');

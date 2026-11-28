@@ -43,7 +43,7 @@ export function RoomForm({ floorId, existing, onClose, onSaved }: { floorId: num
         <TextField
           label="Phone"
           type="tel"
-          placeholder="(979) 203-4748"
+          placeholder="(555) 123-4567"
           {...f.bind('contact_phone')}
           onBlur={() => f.set('contact_phone', formatPhone(f.values.contact_phone))}
         />

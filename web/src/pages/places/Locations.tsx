@@ -6,7 +6,7 @@ import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
 import type { Floor, Location } from '../../types';
 import { Button, Card, Empty, ErrorBox, FormModal, PageHeader, Spinner, Table, TextArea, TextField, useLoad, useToast } from '../../ui';
-import { Crumbs, DeleteModal, KeyValues, useForm } from './common';
+import { Crumbs, DeleteModal, KeyValues, NameAndCode, useForm } from './common';
 import { MoveLocation } from './Move';
 import { AddRackButton, PlaceInRoom } from './Quick';
 import { RackRow } from './RackRow';
@@ -113,6 +113,7 @@ export function LocationForm({
   // buildings end up under one spelling.
   const all = useLoad(() => api.get<Location[]>(`/api/projects/${projectId}/locations`), [projectId]);
   const sites = [...new Set((all.data ?? []).map((l) => l.site).filter((s): s is string => !!s))];
+  const hasDetails = LOCATION_FIELDS.some((k) => !['code', 'name', 'site'].includes(k) && !!existing?.[k]);
   return (
     <FormModal
       title={existing ? `Edit ${existing.code}` : 'Add location'}
@@ -126,10 +127,17 @@ export function LocationForm({
       }}
     >
       {intro && <p className="small muted">{intro}</p>}
-      <div className="grid-2">
-        <TextField label="Code" required maxLength={16} hint="Short and unique, e.g. HQ" {...f.bind('code')} />
-        <TextField label="Name" {...f.bind('name')} />
-      </div>
+      <NameAndCode
+        name={f.values.name}
+        code={f.values.code}
+        onName={(v) => f.set('name', v)}
+        onCode={(v) => f.set('code', v)}
+        autoCode={!existing}
+        nameRequired={false}
+        placeholder="e.g. House, Head office"
+        nameHint="A building: your house, an office, a data centre"
+        codeHint="Short and unique, e.g. HQ; filled in from the name"
+      />
       <TextField
         label="Site"
         maxLength={100}
@@ -142,6 +150,8 @@ export function LocationForm({
           <option key={s} value={s} />
         ))}
       </datalist>
+      <details className="more" open={hasDetails}>
+        <summary>More details (optional): address, site contact, internet circuits, notes</summary>
       <h4 className="form-section">Address</h4>
       <TextField label="Street" {...f.bind('address_street')} />
       <div className="grid-2">
@@ -156,7 +166,7 @@ export function LocationForm({
         <TextField
           label="Phone"
           type="tel"
-          placeholder="(979) 203-4748"
+          placeholder="(555) 123-4567"
           {...f.bind('contact_phone')}
           onBlur={() => f.set('contact_phone', formatPhone(f.values.contact_phone))}
         />
@@ -172,6 +182,7 @@ export function LocationForm({
         <TextField label="Support contact" {...f.bind('isp_secondary_contact')} />
       </div>
       <TextArea label="Notes" {...f.bind('notes')} />
+      </details>
     </FormModal>
   );
 }

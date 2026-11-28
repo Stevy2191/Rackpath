@@ -154,6 +154,8 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
   const [importDhcp, setImportDhcp] = useState(existing?.options.import_dhcp !== false);
   const [leases, setLeases] = useState(!!existing?.options.lease_snapshot);
   const [removeMissing, setRemoveMissing] = useState(!!existing?.options.remove_missing);
+  // Open the advanced part when something in it was changed from its default.
+  const advancedOpen = !!existing && (!!existing.options.remove_missing || !!existing.options.lease_snapshot || existing.hold_threshold_pct !== 50);
   const [autoSync, setAutoSync] = useState(existing?.auto_sync ?? true);
   const [interval, setInterval] = useState(String(existing?.sync_interval_minutes ?? 60));
   const [hold, setHold] = useState(String(existing?.hold_threshold_pct ?? 50));
@@ -227,6 +229,14 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
       </div>
       {remote && <Checkbox label="Check the server's certificate" hint="Untick only for a console with a self-signed certificate on a trusted network" checked={verifyTls} onChange={setVerifyTls} />}
       {kind === 'unifi' && <Checkbox label="Import DHCP ranges, DNS servers and fixed IPs" checked={importDhcp} onChange={setImportDhcp} />}
+      {remote && (
+        <div className="grid-2">
+          <Checkbox label="Sync automatically" checked={autoSync} onChange={setAutoSync} />
+          {autoSync && <TextField label="Every (minutes)" type="number" min={5} value={interval} onChange={(e) => setInterval(e.target.value)} />}
+        </div>
+      )}
+      <details className="more" open={advancedOpen}>
+        <summary>Advanced: removing records, the lease layer, holding big changes</summary>
       <Checkbox
         label="Delete records that are gone from the source"
         hint="Off: they stay, marked “missing at source”. On: the next sync deletes them. A device with cables you documented, or devices on it, is kept and flagged. Big changes are still held for approval."
@@ -234,13 +244,8 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
         onChange={setRemoveMissing}
       />
       {(kind === 'unifi' || kind === 'windows_dhcp') && <Checkbox label="Keep the current DHCP leases as a separate layer" hint="Shown on the address map and counted in each prefix's Used figure; never turned into documentation" checked={leases} onChange={setLeases} />}
-      {remote && (
-        <div className="grid-2">
-          <Checkbox label="Sync automatically" checked={autoSync} onChange={setAutoSync} />
-          {autoSync && <TextField label="Every (minutes)" type="number" min={5} value={interval} onChange={(e) => setInterval(e.target.value)} />}
-        </div>
-      )}
       <TextField label="Hold for approval when more than this % would change" type="number" min={1} max={100} value={hold} onChange={(e) => setHold(e.target.value)} />
+      </details>
     </FormModal>
   );
 }

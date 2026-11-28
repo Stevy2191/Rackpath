@@ -27,7 +27,8 @@ export default function (test, { base, shots }) {
     await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Racks' }) }).getByRole('button', { name: 'Add rack' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('In HOUSE').waitFor();
-    await page.waitForFunction(() => document.querySelector('[role=dialog] input')?.value === 'RK01');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] input')].some((i) => i.value === 'RK01'));
+    assert.equal(await dlg.getByLabel('Code', { exact: true }).inputValue(), 'RK01');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { level: 1, name: 'RK01' }).waitFor();
     s.rack = Number(page.url().split('/').pop());
@@ -143,5 +144,34 @@ export default function (test, { base, shots }) {
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.waitForFunction((code) => document.querySelectorAll(`[aria-label="On shelf ${code}"] .shelf-item`).length === 4, shelf.code);
+  });
+
+  test('an Unplaced device is placed from its page or the device list', async (page) => {
+    // Adding a device: the most common type first, name first.
+    await page.goto(`${base}/p/${s.pid}/devices`);
+    await page.getByRole('button', { name: 'Add device' }).click();
+    const dlg = page.getByRole('dialog');
+    assert.match(await dlg.getByLabel('Type').locator('option:checked').innerText(), /Server/);
+    await dlg.getByLabel('Name', { exact: true }).fill('pve9');
+    await page.getByRole('button', { name: 'Save' }).click();
+    // Its page says it isn't placed yet and offers to place it.
+    await page.getByText('Not placed yet.').waitFor();
+    await page.getByRole('button', { name: 'Place it' }).click();
+    await dlg.getByLabel('Rack').selectOption({ label: 'HOUSE / RK01' });
+    await dlg.getByLabel('Position (U)').fill('38');
+    await page.getByRole('button', { name: 'Place it' }).last().click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.equal(await page.getByText('Not placed yet.').count(), 0);
+    await page.locator('.crumbs').getByText('RK01').waitFor();
+    assert.equal(await page.locator('.crumbs').getByText('DEFAULT').count(), 0, 'no floor 0 / DEFAULT room in the breadcrumbs');
+    // From the list.
+    const ap = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'access_point', name: 'Hall AP' });
+    await page.goto(`${base}/p/${s.pid}/devices?unplaced=1`);
+    await page.getByRole('button', { name: `Place ${ap.code}` }).click();
+    await dlg.getByLabel('Where').selectOption({ label: 'HOUSE' });
+    await page.getByRole('button', { name: 'Place it' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    const placed = await call(page, 'get', `/api/devices/${ap.id}`);
+    assert.equal(placed.placement.type, 'room');
   });
 }

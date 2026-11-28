@@ -1,3 +1,4 @@
+import { visibleParts } from '../pages/places/common';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search as SearchIcon } from 'lucide-react';
@@ -95,7 +96,7 @@ export function Search({ projectId }: { projectId?: number }) {
               </span>
               <span>
                 <div className="path">
-                  {h.path}
+                  {h.kind === 'address' || h.kind === 'prefix' ? h.path : [h.path.split('/')[0], ...visibleParts(h.path.split('/').slice(1)).map((p) => p.part)].join('/')}
                   {h.name && <span className="muted"> · {h.name}</span>}
                 </div>
                 {h.detail && <div className="detail">→ {h.detail}</div>}

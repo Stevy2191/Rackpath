@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api, qs } from '../../api';
 import type { Device, Mount, Placement } from '../../types';
-import { FormModal, SelectField, Spinner, Tabs, TextArea, TextField } from '../../ui';
+import { FormModal, SelectField, Spinner, TextArea, TextField } from '../../ui';
 import { num, useDeviceTypes, useForm, useTemplates } from '../places/common';
 import { MoveDialog } from '../places/Move';
 
@@ -44,7 +44,6 @@ export function DeviceForm({
 }) {
   const types = useDeviceTypes(projectId);
   const templates = useTemplates(projectId);
-  const [source, setSource] = useState<'type' | 'template'>('type');
   const [codeTouched, setCodeTouched] = useState(false);
   const f = useForm({
     device_type_id: '',
@@ -55,7 +54,7 @@ export function DeviceForm({
     mac: initial?.mac ?? '',
     status: 'active',
     u: placement.type === 'rack' && placement.u != null ? String(placement.u) : '',
-    u_height: placement.type === 'rack' ? '1' : '',
+    u_height: '1',
     face: placement.type === 'rack' ? placement.face : 'front',
     mount: placement.type === 'rack' ? placement.mount : 'full_width',
     manufacturer: '',
@@ -63,22 +62,20 @@ export function DeviceForm({
     serial_number: '',
     notes: '',
   });
-  const usableTypes = (types.data ?? []).filter((t) => fits(placement.type, t.placement) && !(placement.type === 'tray' && t.key === 'tray'));
-  const usableTemplates = (templates.data ?? []).filter((t) => usableTypes.some((ty) => ty.key === t.device_type));
-  const typeId =
-    source === 'type'
-      ? f.values.device_type_id
-      : String(usableTypes.find((t) => t.key === usableTemplates.find((x) => String(x.id) === f.values.template_id)?.device_type)?.id ?? '');
+  const usableTypes = sortTypes((types.data ?? []).filter((t) => fits(placement.type, t.placement) && !(placement.type === 'tray' && t.key === 'tray')));
+  const typeId = f.values.device_type_id;
+  const typeKey = usableTypes.find((t) => String(t.id) === typeId)?.key;
+  // Rack-mount kinds get a height wherever they're added (also unplaced).
+  const rackish = ['rack', 'either'].includes(usableTypes.find((t) => String(t.id) === typeId)?.placement ?? '') && placement.type !== 'room' && placement.type !== 'tray';
+  // Templates (model port layouts) for the chosen type.
+  const usableTemplates = (templates.data ?? []).filter((t) => t.device_type === typeKey);
+  const source: 'type' | 'template' = f.values.template_id && usableTemplates.some((t) => String(t.id) === f.values.template_id) ? 'template' : 'type';
 
-  // Default selections once the lists arrive.
+  // The most common type that fits, once the list arrives.
   const setValues = f.setValues;
   useEffect(() => {
-    setValues((v) => ({
-      ...v,
-      device_type_id: v.device_type_id || String(usableTypes[0]?.id ?? ''),
-      template_id: v.template_id || String(usableTemplates[0]?.id ?? ''),
-    }));
-  }, [usableTypes.length, usableTemplates.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    setValues((v) => ({ ...v, device_type_id: v.device_type_id || String(usableTypes[0]?.id ?? '') }));
+  }, [usableTypes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Suggest the next free code for the chosen type and place.
   const where = placement.type === 'rack' ? { rack_id: placement.rack_id } : placement.type === 'room' ? { room_id: placement.room_id } : placement.type === 'tray' ? { tray_id: placement.tray_id } : {};
@@ -122,37 +119,37 @@ export function DeviceForm({
           body.device_type_id = Number(v.device_type_id);
           body.manufacturer = v.manufacturer;
           body.model = v.model;
-          if (placement.type === 'rack' && !zeroU) body.u_height = num(v.u_height) ?? undefined;
+          if (rackish && !zeroU) body.u_height = num(v.u_height) ?? undefined;
         }
         onSaved(await api.post<Device>(`/api/projects/${projectId}/devices`, body));
       }}
     >
-      <Tabs
-        tabs={[
-          { id: 'type', label: 'By type' },
-          { id: 'template', label: `From a template (${usableTemplates.length})` },
-        ]}
-        value={source}
-        onChange={setSource}
-      />
-      {source === 'type' ? (
-        <div className="grid-2">
-          <SelectField label="Type" {...f.bind('device_type_id')} options={usableTypes.map((t) => ({ value: String(t.id), label: t.label }))} />
+      <div className="grid-2">
+        <TextField label="Name" placeholder="e.g. Core switch, pve1" {...f.bind('name')} />
+        <SelectField
+          label="Type"
+          {...f.bind('device_type_id')}
+          onChange={(e) => f.setValues((x) => ({ ...x, device_type_id: e.target.value, template_id: '' }))}
+          options={usableTypes.map((t) => ({ value: String(t.id), label: t.label }))}
+        />
+      </div>
+      {usableTemplates.length > 0 && (
+        <SelectField
+          label="Template (optional)"
+          hint="A model with its ports, height and power already set up"
+          {...f.bind('template_id')}
+          options={[
+            { value: '', label: 'None: enter the model yourself' },
+            ...usableTemplates.map((t) => ({ value: String(t.id), label: `${t.name}${t.u_height ? ` (${t.u_height}U)` : ''}${t.builtin ? ' · built-in' : ''}` })),
+          ]}
+        />
+      )}
+      {source === 'type' && (
+        <div className="grid-3">
           <TextField label="Manufacturer" {...f.bind('manufacturer')} />
           <TextField label="Model" {...f.bind('model')} />
-          {placement.type === 'rack' && !zeroU && <TextField label="Height (U)" type="number" min={0.5} max={60} step={0.5} {...f.bind('u_height')} />}
+          {rackish && !zeroU && <TextField label="Height (U)" type="number" min={0.5} max={60} step={0.5} {...f.bind('u_height')} />}
         </div>
-      ) : usableTemplates.length === 0 ? (
-        <p className="muted">No templates fit here yet.</p>
-      ) : (
-        <SelectField
-          label="Template"
-          {...f.bind('template_id')}
-          options={usableTemplates.map((t) => ({
-            value: String(t.id),
-            label: `${t.name}${t.u_height ? ` (${t.u_height}U)` : ''}${t.builtin ? ' · built-in' : ''}`,
-          }))}
-        />
       )}
       <div className="grid-2">
         <TextField
@@ -165,7 +162,6 @@ export function DeviceForm({
           }}
           hint="Suggested from the type; leave as is or change it"
         />
-        <TextField label="Name" {...f.bind('name')} />
         <SelectField label="Status" {...f.bind('status')} options={statusOptions} />
         <TextField label="Serial number" {...f.bind('serial_number')} />
         {initial && (
@@ -314,4 +310,14 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
       )}
     </MoveDialog>
   );
+}
+
+/** The types people add most often first, then the rest by name. */
+const COMMON_TYPES = ['server', 'switch', 'router', 'firewall', 'access_point', 'nas', 'tray', 'patch_panel', 'ups', 'pdu', 'desktop', 'laptop', 'printer', 'camera', 'modem'];
+function sortTypes<T extends { key: string; label: string }>(list: T[]): T[] {
+  const rank = (k: string) => {
+    const i = COMMON_TYPES.indexOf(k);
+    return i < 0 ? COMMON_TYPES.length : i;
+  };
+  return [...list].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
 }

@@ -105,10 +105,11 @@ cabinet, wall-mount bracket, or other), its width and depth, and its
 
 Add devices from a rack, a room, or **Devices** → **Add device**:
 
-- **Device type** (switch, router, server, patch panel, access point,
-  wall outlet, …) decides where it can go: a switch goes in a rack, an access
-  point on a floor.
-- **Template** (optional) brings the model's ports, power and size; see
+- **Name** and **type** come first; the most common types (server, switch,
+  router, firewall, access point, NAS, shelf…) are at the top. The type
+  decides where it can go: a switch goes in a rack, an access point on a
+  floor.
+- **Template (optional)** brings the model's ports, power and size; see
   [Templates](templates-and-power.md).
 - **Code** is suggested from the type; **name**, hostname, MAC, serial
   number, asset tag, firmware, purchase and warranty dates, the responsible
@@ -116,7 +117,9 @@ Add devices from a rack, a room, or **Devices** → **Add device**:
 - **Tags** (set up in project settings) group devices across places.
 
 Devices with nowhere to go yet (for example, ones an integration brought in)
-wait in the project's **Unplaced** list. Put them in place from the rack
+wait in the project's **Unplaced** list. Their page says **Not placed yet**
+with a **Place it** button (pick a rack and U, or a room), and the Devices
+list has a **Place** button on each Unplaced row. Put them in place from the rack
 (**Place a device**, or click a free U) or the room (**Place from
 Unplaced**), or edit one and choose its place.
 
