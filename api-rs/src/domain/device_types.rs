@@ -185,9 +185,9 @@ pub fn can_place(type_key: &str, placement: Placement, target: Target) -> bool {
         Target::Room => {
             type_key != TRAY_KEY && matches!(placement, Placement::Floor | Placement::Either)
         }
-        Target::Tray => {
-            type_key != TRAY_KEY && matches!(placement, Placement::Floor | Placement::Either)
-        }
+        // A shelf takes anything but another shelf: mini PCs, small NAS
+        // boxes and switches sit on shelves as often as desktops do.
+        Target::Tray => type_key != TRAY_KEY,
     }
 }
 
@@ -240,7 +240,12 @@ mod tests {
     fn placement_rules() {
         assert!(can_place("switch", Placement::Rack, Target::Rack));
         assert!(!can_place("switch", Placement::Rack, Target::Room));
-        assert!(!can_place("switch", Placement::Rack, Target::Tray));
+        assert!(can_place("switch", Placement::Rack, Target::Tray));
+        assert!(
+            can_place("server", Placement::Rack, Target::Tray),
+            "mini PCs on a shelf"
+        );
+        assert!(can_place("desktop", Placement::Floor, Target::Tray));
         assert!(can_place("switch", Placement::Rack, Target::Unplaced));
         assert!(can_place("access_point", Placement::Floor, Target::Room));
         assert!(!can_place("access_point", Placement::Floor, Target::Rack));

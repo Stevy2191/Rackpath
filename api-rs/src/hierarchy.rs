@@ -345,7 +345,7 @@ pub async fn unplace_device(
             .await?;
     let new_code = crate::domain::naming::unique_variant(&code, &taken);
     sqlx::query(
-        "UPDATE devices SET room_id = NULL, rack_id = NULL, parent_device_id = NULL, rack_pos_half = NULL,
+        "UPDATE devices SET room_id = NULL, rack_id = NULL, parent_device_id = NULL, tray_position = NULL, rack_pos_half = NULL,
          rack_face = NULL, rack_mount = NULL, plan_x = NULL, plan_y = NULL, plan_rotation = NULL, code = ?,
          updated_at = ? WHERE id = ?",
     )

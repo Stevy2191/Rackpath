@@ -25,7 +25,7 @@ const mountOptions: { value: Mount; label: string }[] = [
 const fits = (where: Placement['type'], typePlacement: string) =>
   where === 'rack' ? typePlacement === 'rack' || typePlacement === 'either'
   : where === 'room' ? typePlacement === 'floor' || typePlacement === 'either'
-  : where === 'tray' ? typePlacement === 'tray' || typePlacement === 'either'
+  : where === 'tray' ? true // anything but another shelf (filtered by key below)
   : true;
 
 export function DeviceForm({
@@ -63,7 +63,7 @@ export function DeviceForm({
     serial_number: '',
     notes: '',
   });
-  const usableTypes = (types.data ?? []).filter((t) => fits(placement.type, t.placement));
+  const usableTypes = (types.data ?? []).filter((t) => fits(placement.type, t.placement) && !(placement.type === 'tray' && t.key === 'tray'));
   const usableTemplates = (templates.data ?? []).filter((t) => usableTypes.some((ty) => ty.key === t.device_type));
   const typeId =
     source === 'type'

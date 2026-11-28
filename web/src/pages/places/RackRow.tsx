@@ -12,7 +12,7 @@ import { link } from '../../links';
 import type { Device, Placement, Rack, RackSummary } from '../../types';
 import { Button, ErrorBox, Modal, Spinner, message, useLoad, useToast } from '../../ui';
 import { DeviceForm } from '../devices/DeviceForm';
-import { PlaceInRack, useUnplaced } from './Quick';
+import { PlaceInRack, saveShelfOrder, useUnplaced } from './Quick';
 import { Elevation } from './Rack';
 
 type Face = 'front' | 'rear';
@@ -147,6 +147,14 @@ export function RackRow({ projectId, racks, canEdit, onChanged }: { projectId: n
                     onAdd={canEdit && r.can_edit ? (u) => setModal({ type: waiting > 0 ? 'choose' : 'add', rack: r, u }) : undefined}
                     onMove={canEdit && r.can_edit ? moveDevice(r) : undefined}
                     findDevice={find}
+                    onShelfReorder={
+                      canEdit && r.can_edit
+                        ? (shelf, ordered) =>
+                            saveShelfOrder(shelf.id, ordered)
+                              .then(refresh)
+                              .catch((e) => setError(message(e)))
+                        : undefined
+                    }
                   />
                 </div>
               ))}
