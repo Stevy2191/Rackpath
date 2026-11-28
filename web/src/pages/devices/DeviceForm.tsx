@@ -313,7 +313,7 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
 }
 
 /** The types people add most often first, then the rest by name. */
-const COMMON_TYPES = ['server', 'switch', 'router', 'firewall', 'access_point', 'nas', 'tray', 'patch_panel', 'ups', 'pdu', 'desktop', 'laptop', 'printer', 'camera', 'modem'];
+const COMMON_TYPES = ['server', 'switch', 'router', 'firewall', 'access_point', 'nas', 'nvr', 'tray', 'patch_panel', 'ups', 'pdu', 'desktop', 'laptop', 'printer', 'camera', 'modem'];
 function sortTypes<T extends { key: string; label: string }>(list: T[]): T[] {
   const rank = (k: string) => {
     const i = COMMON_TYPES.indexOf(k);

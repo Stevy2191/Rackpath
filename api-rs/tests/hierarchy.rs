@@ -1082,7 +1082,7 @@ async fn device_types_and_device_fields() {
     let (_, types) = app
         .get(&owner, &format!("/api/projects/{p}/device-types"))
         .await;
-    assert_eq!(types.as_array().unwrap().len(), 29, "built-ins seeded");
+    assert_eq!(types.as_array().unwrap().len(), 30, "built-ins seeded");
     let (eid, editor) = app.user(&owner, "ed").await;
     app.grant(&owner, eid, "editor", "project", Some(p)).await;
 
@@ -1224,7 +1224,7 @@ async fn upgrades_a_phase_1_database() {
         .await;
     assert_eq!(
         types.as_array().unwrap().len(),
-        29,
+        30,
         "built-ins seeded for an existing project"
     );
 
