@@ -275,6 +275,14 @@ const SECURITY_LABEL: Record<SnmpSource['security'], string> = {
   v2c: 'SNMP v2c',
 };
 
+/** One line per distinct warning, naming the devices it applies to, so the
+ * list doesn't grow with every device that shares a setting. */
+export function groupWarnings(sources: SnmpSource[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const s of sources) for (const w of s.warnings) by.set(w, [...(by.get(w) ?? []), s.name]);
+  return [...by.entries()].map(([w, names]) => `${w} (${names.length === sources.length && names.length > 1 ? 'all devices' : names.join(', ')})`);
+}
+
 /** Routers and switches Rackpath reads ARP and MAC address tables from. */
 export function SnmpSources() {
   const { project } = useProject();
@@ -336,7 +344,12 @@ export function SnmpSources() {
             {
               key: 'sec',
               label: 'Security',
-              render: (s) => <Badge tone={s.security === 'v3_auth_priv' ? 'ok' : 'warn'}>{SECURITY_LABEL[s.security]}</Badge>,
+              render: (s) => (
+                <span title={s.warnings.join(' ')}>
+                  <Badge tone={s.security === 'v3_auth_priv' ? 'ok' : 'warn'}>{SECURITY_LABEL[s.security]}</Badge>
+                  {s.v3_auth_protocol === 'sha1' && <span className="small muted"> · SHA-1</span>}
+                </span>
+              ),
             },
             { key: 'reads', label: 'Reads', render: (s) => [s.read_arp && 'ARP', s.read_mac_table && 'MAC table'].filter(Boolean).join(', ') },
             { key: 'schedule', label: 'Schedule', render: (s) => scheduleLabel(s.poll_interval_minutes) },
@@ -372,7 +385,7 @@ export function SnmpSources() {
           ]}
         />
       )}
-      {sources.some((s) => s.warnings.length > 0) && <Warnings items={sources.flatMap((s) => s.warnings.map((w) => `${s.name}: ${w}`))} />}
+      {sources.some((s) => s.warnings.length > 0) && <Warnings items={groupWarnings(sources)} />}
       {modal?.t === 'edit' && <SnmpForm projectId={project.id} existing={modal.s} onClose={() => setModal(null)} onSaved={reload} />}
       {modal?.t === 'delete' && (
         <FormModal

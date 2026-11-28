@@ -100,4 +100,19 @@ export default function (test, { base, shots }) {
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.getByText('Two-post open frame · StarTech 2POSTRACK25').waitFor();
   });
+
+  test('a device is created from an IP address and linked to it', async (page) => {
+    const a = await call(page, 'post', `/api/projects/${s.pid}/addresses`, { address: '10.77.0.5', description: 'Office printer', mac: '00:11:22:33:44:99', dns_name: 'printer.home.lan' });
+    await page.goto(`${base}/p/${s.pid}/ipam/addresses/${a.id}`);
+    await page.getByRole('button', { name: 'Create device' }).click();
+    const dlg = page.getByRole('dialog');
+    assert.equal(await dlg.getByLabel('Name', { exact: true }).inputValue(), 'Office printer');
+    assert.equal(await dlg.getByLabel('Hostname').inputValue(), 'printer.home.lan');
+    assert.equal(await dlg.getByLabel('MAC address').inputValue(), '00:11:22:33:44:99');
+    await dlg.getByLabel('Type').selectOption({ label: 'Printer' });
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByText(/and linked 10\.77\.0\.5 to it/).waitFor();
+    await page.locator('.kv').getByRole('link', { name: /PR01 · Office printer/ }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Create device' }).count(), 0);
+  });
 }

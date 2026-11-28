@@ -1,7 +1,7 @@
 import { ADDRESS_KIND_LABEL } from '../../types';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
@@ -9,6 +9,7 @@ import type { IpAddress } from '../../types';
 import { Badge, Button, Card, ErrorBox, FormModal, PageHeader, Spinner, fmtTime, useLoad, useToast } from '../../ui';
 import { KeyValues } from '../places/common';
 import { AddressForm } from './Forms';
+import { DeviceForm } from '../devices/DeviceForm';
 
 type Detail = IpAddress & { prefix?: { id: number; cidr: string } | null; prefix_id?: number | null; can_edit?: boolean };
 
@@ -18,7 +19,7 @@ export function AddressPage() {
   const nav = useNavigate();
   const toast = useToast();
   const addr = useLoad(() => api.get<Detail>(`/api/addresses/${id}`), [id]);
-  const [modal, setModal] = useState<'edit' | 'delete' | null>(null);
+  const [modal, setModal] = useState<'edit' | 'delete' | 'device' | null>(null);
   if (addr.error) return <ErrorBox error={addr.error} onRetry={addr.reload} />;
   if (!addr.data) return <Spinner />;
   const a = addr.data;
@@ -40,6 +41,7 @@ export function AddressPage() {
         actions={
           a.can_edit && (
             <>
+              {!a.device_id && <Button variant="primary" icon={<Plus size={15} />} onClick={() => setModal('device')}>Create device</Button>}
               <Button icon={<Pencil size={15} />} onClick={() => setModal('edit')}>Edit</Button>
               <Button variant="danger" icon={<Trash2 size={15} />} onClick={() => setModal('delete')}>Delete</Button>
             </>
@@ -66,6 +68,19 @@ export function AddressPage() {
         />
       </Card>
       {modal === 'edit' && <AddressForm projectId={project.id} existing={a} onClose={() => setModal(null)} onSaved={addr.reload} />}
+      {modal === 'device' && (
+        <DeviceForm
+          projectId={project.id}
+          placement={{ type: 'unplaced' }}
+          initial={{ name: a.description ?? a.dns_name?.split('.')[0] ?? null, hostname: a.dns_name, mac: a.mac }}
+          onClose={() => setModal(null)}
+          onSaved={async (d) => {
+            await api.patch(`/api/addresses/${a.id}`, { device_id: d.id });
+            toast.ok(`Created ${d.code} and linked ${a.address} to it. Put it in a rack or room from its page.`);
+            addr.reload();
+          }}
+        />
+      )}
       {modal === 'delete' && (
         <FormModal
           title={`Delete ${a.address}`}
