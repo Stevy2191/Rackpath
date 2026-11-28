@@ -128,6 +128,17 @@ export interface Room {
   can_edit?: boolean;
 }
 
+export type RackType = 'two_post' | 'four_post' | 'enclosed' | 'wall_mount' | 'wall_bracket' | 'other';
+
+export const RACK_TYPE_LABEL: Record<RackType, string> = {
+  two_post: 'Two-post open frame',
+  four_post: 'Four-post open frame',
+  enclosed: 'Enclosed cabinet',
+  wall_mount: 'Wall-mount cabinet',
+  wall_bracket: 'Wall-mount bracket (open)',
+  other: 'Other',
+};
+
 export interface Rack {
   id: number;
   room_id: number;
@@ -137,7 +148,9 @@ export interface Rack {
   width: '19in' | '23in' | '10in';
   depth_mm: number | null;
   numbering: 'bottom_up' | 'top_down';
-  rack_type: 'enclosed' | 'open_frame' | 'wall_mount' | 'other';
+  rack_type: RackType;
+  manufacturer: string | null;
+  model: string | null;
   plan_x: number | null;
   plan_y: number | null;
   plan_rotation: number | null;

@@ -34,7 +34,11 @@ pub struct Rack {
     pub width: String,
     pub depth_mm: Option<i64>,
     pub numbering: String,
+    /// two_post, four_post, enclosed, wall_mount, wall_bracket or other
+    /// (stored in the frame_type column).
     pub rack_type: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
     pub plan_x: Option<f64>,
     pub plan_y: Option<f64>,
     pub plan_rotation: Option<f64>,
@@ -50,7 +54,8 @@ pub struct Rack {
 
 macro_rules! rack_columns {
     () => {
-        "k.id, k.room_id, k.code, k.name, k.u_height, k.width, k.depth_mm, k.numbering, k.rack_type, k.plan_x, k.plan_y, \
+        "k.id, k.room_id, k.code, k.name, k.u_height, k.width, k.depth_mm, k.numbering, k.frame_type AS rack_type, \
+         k.manufacturer, k.model, k.plan_x, k.plan_y, \
          k.plan_rotation, k.row_label, k.row_position, k.responsible_user_id, k.notes, k.created_at, k.updated_at"
     };
 }
@@ -167,6 +172,8 @@ pub struct RackFields {
     depth_mm: Option<Option<i64>>,
     numbering: Option<String>,
     rack_type: Option<String>,
+    manufacturer: Option<String>,
+    model: Option<String>,
     #[serde(default, deserialize_with = "super::nullable")]
     plan_x: Option<Option<f64>>,
     #[serde(default, deserialize_with = "super::nullable")]
@@ -201,6 +208,26 @@ fn row_label(v: Option<Option<String>>, old: Option<String>) -> AppResult<Option
     }
 }
 
+const RACK_TYPES: &[&str] = &[
+    "two_post",
+    "four_post",
+    "enclosed",
+    "wall_mount",
+    "wall_bracket",
+    "other",
+];
+
+/// The old rack_type column only allows its first four kinds; it gets the
+/// nearest one (frame_type holds the real kind).
+fn legacy_type(t: &str) -> &'static str {
+    match t {
+        "two_post" | "four_post" => "open_frame",
+        "wall_mount" | "wall_bracket" => "wall_mount",
+        "enclosed" => "enclosed",
+        _ => "other",
+    }
+}
+
 fn validate(body: &RackFields) -> AppResult<()> {
     if body.u_height.is_some_and(|u| !(1..=60).contains(&u)) {
         return Err(AppError::bad("u_height must be between 1 and 60"));
@@ -214,11 +241,7 @@ fn validate(body: &RackFields) -> AppResult<()> {
     }
     check_enum("width", &body.width, &["19in", "23in", "10in"])?;
     check_enum("numbering", &body.numbering, &["bottom_up", "top_down"])?;
-    check_enum(
-        "rack_type",
-        &body.rack_type,
-        &["enclosed", "open_frame", "wall_mount", "other"],
-    )?;
+    check_enum("rack_type", &body.rack_type, RACK_TYPES)?;
     if body
         .row_position
         .flatten()
@@ -273,13 +296,17 @@ pub async fn create_rack(
     };
     let name = clean_text(body.name);
     check_len("Name", &name, 255)?;
+    let manufacturer = clean_text(body.manufacturer);
+    let model = clean_text(body.model);
+    check_len("Manufacturer", &manufacturer, 100)?;
+    check_len("Model", &model, 100)?;
     let responsible = body.responsible_user_id.flatten();
     check_user_exists(&mut tx, responsible).await?;
     let now = now_ts();
     let id = sqlx::query(
-        "INSERT INTO racks (room_id, code, name, u_height, width, depth_mm, numbering, rack_type, plan_x, plan_y,
-         plan_rotation, row_label, row_position, responsible_user_id, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO racks (room_id, code, name, u_height, width, depth_mm, numbering, rack_type, frame_type, manufacturer,
+         model, plan_x, plan_y, plan_rotation, row_label, row_position, responsible_user_id, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(room_id)
     .bind(&code)
@@ -288,7 +315,10 @@ pub async fn create_rack(
     .bind(body.width.as_deref().unwrap_or("19in"))
     .bind(body.depth_mm.flatten())
     .bind(body.numbering.as_deref().unwrap_or("bottom_up"))
+    .bind(legacy_type(body.rack_type.as_deref().unwrap_or("enclosed")))
     .bind(body.rack_type.as_deref().unwrap_or("enclosed"))
+    .bind(&manufacturer)
+    .bind(&model)
     .bind(body.plan_x.flatten())
     .bind(body.plan_y.flatten())
     .bind(body.plan_rotation.flatten())
@@ -397,6 +427,10 @@ pub async fn update_rack_in(
     check_user_exists(&mut *tx, responsible).await?;
     let name = merge_text(body.name, old.name.clone());
     check_len("Name", &name, 255)?;
+    let manufacturer = merge_text(body.manufacturer.clone(), old.manufacturer.clone());
+    let model = merge_text(body.model.clone(), old.model.clone());
+    check_len("Manufacturer", &manufacturer, 100)?;
+    check_len("Model", &model, 100)?;
     // Moving to another floor cuts cables to anything outside the rack.
     let mut cables_removed = Vec::new();
     if room_id != old.room_id {
@@ -412,7 +446,7 @@ pub async fn update_rack_in(
     }
     sqlx::query(
         "UPDATE racks SET room_id = ?, code = ?, name = ?, u_height = ?, width = ?, depth_mm = ?, numbering = ?,
-         rack_type = ?, plan_x = ?, plan_y = ?, plan_rotation = ?, row_label = ?, row_position = ?, responsible_user_id = ?,
+         rack_type = ?, frame_type = ?, manufacturer = ?, model = ?, plan_x = ?, plan_y = ?, plan_rotation = ?, row_label = ?, row_position = ?, responsible_user_id = ?,
          notes = ?, updated_at = ?
          WHERE id = ?",
     )
@@ -423,7 +457,10 @@ pub async fn update_rack_in(
     .bind(body.width.as_deref().unwrap_or(&old.width))
     .bind(apply_nullable(body.depth_mm, old.depth_mm))
     .bind(body.numbering.as_deref().unwrap_or(&old.numbering))
+    .bind(legacy_type(body.rack_type.as_deref().unwrap_or(&old.rack_type)))
     .bind(body.rack_type.as_deref().unwrap_or(&old.rack_type))
+    .bind(&manufacturer)
+    .bind(&model)
     .bind(apply_nullable(body.plan_x, old.plan_x))
     .bind(apply_nullable(body.plan_y, old.plan_y))
     .bind(apply_nullable(body.plan_rotation, old.plan_rotation))

@@ -6,7 +6,7 @@ import { ArrowDownToLine, MoveRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
-import type { Device, Placement, Rack, Room } from '../../types';
+import { RACK_TYPE_LABEL, type Device, type Placement, type Rack, type RackType, type Room } from '../../types';
 import { Badge, Button, Card, ErrorBox, FormModal, Modal, PageHeader, SelectField, Spinner, Tabs, TextArea, TextField, message, useLoad, useToast } from '../../ui';
 import { DeviceForm, MoveDevice } from '../devices/DeviceForm';
 import { PortsPanel } from '../cabling/PortsPanel';
@@ -42,6 +42,8 @@ export function RackForm({
     depth_mm: existing?.depth_mm != null ? String(existing.depth_mm) : '',
     numbering: existing?.numbering ?? 'bottom_up',
     rack_type: existing?.rack_type ?? 'enclosed',
+    manufacturer: existing?.manufacturer ?? '',
+    model: existing?.model ?? '',
     row_label: existing?.row_label ?? '',
     row_position: existing?.row_position != null ? String(existing.row_position) : '',
     notes: existing?.notes ?? '',
@@ -58,6 +60,7 @@ export function RackForm({
   return (
     <FormModal
       title={existing ? `Edit rack ${existing.code}` : 'Add rack'}
+      wide
       onClose={onClose}
       onSubmit={async () => {
         const body = {
@@ -87,8 +90,10 @@ export function RackForm({
         <SelectField
           label="Type"
           {...f.bind('rack_type')}
-          options={[{ value: 'enclosed', label: 'Enclosed cabinet' }, { value: 'open_frame', label: 'Open frame' }, { value: 'wall_mount', label: 'Wall mount' }, { value: 'other', label: 'Other' }]}
+          options={(Object.keys(RACK_TYPE_LABEL) as RackType[]).map((k) => ({ value: k, label: RACK_TYPE_LABEL[k] }))}
         />
+        <TextField label="Manufacturer" maxLength={100} placeholder="e.g. APC, StarTech, Tripp Lite" {...f.bind('manufacturer')} />
+        <TextField label="Model" maxLength={100} {...f.bind('model')} />
         <TextField label="Row" maxLength={16} placeholder="e.g. A" hint="Racks in the same row stand side by side" {...f.bind('row_label')} />
         <TextField label="Position in the row" type="number" min={1} max={999} hint="1 is leftmost, seen from the front" {...f.bind('row_position')} />
         <SelectField label="U numbering" {...f.bind('numbering')} options={[{ value: 'bottom_up', label: 'U1 at the bottom' }, { value: 'top_down', label: 'U1 at the top' }]} />
@@ -141,7 +146,9 @@ export function RackPage() {
       <Crumbs path={r.path} links={[undefined, undefined, link.room(project.id, r.room_id)]} />
       <PageHeader
         title={<><span className="mono">{r.code}</span>{r.name && <span className="title-name"> {r.name}</span>}</>}
-        subtitle={`${r.u_height}U · ${r.width} · ${r.rack_type.replace('_', ' ')}${r.depth_mm ? ` · ${r.depth_mm} mm deep` : ''}`}
+        subtitle={[`${r.u_height}U`, r.width.replace('in', ' inch'), RACK_TYPE_LABEL[r.rack_type] ?? r.rack_type, [r.manufacturer, r.model].filter(Boolean).join(' '), r.depth_mm ? `${r.depth_mm} mm deep` : null]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           <>
             <ReportButton type="rack" id={r.id} />
@@ -234,6 +241,8 @@ export function RackPage() {
             <Card title="Rack">
               <KeyValues
                 rows={[
+                  ['Type', RACK_TYPE_LABEL[r.rack_type] ?? r.rack_type],
+                  ['Make', [r.manufacturer, r.model].filter(Boolean).join(' ')],
                   ['Devices', devices.length],
                   ['Used', `${usedU(devices)} of ${r.u_height}U (front)`],
                   ['Numbering', r.numbering === 'bottom_up' ? 'U1 at the bottom' : 'U1 at the top'],
