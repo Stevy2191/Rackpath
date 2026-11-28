@@ -87,4 +87,17 @@ export default function (test, { base, shots }) {
     const racks = (await call(page, 'get', `/api/rooms/${room}`)).racks.map((r) => `${r.code}:${r.row_label}${r.row_position}`);
     assert.deepEqual(racks.slice(0, 2), ['RK02:A1', 'RK01:A2']);
   });
+
+  test('a rack records its kind and make', async (page) => {
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Type').selectOption({ label: 'Two-post open frame' });
+    await dlg.getByLabel('Manufacturer').fill('StarTech');
+    await dlg.getByLabel('Model', { exact: true }).fill('2POSTRACK25');
+    await snap(page, 'rack-form');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByText('Two-post open frame · StarTech 2POSTRACK25').waitFor();
+  });
 }

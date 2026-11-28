@@ -1495,3 +1495,71 @@ async fn racks_stand_in_rows() {
         .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn rack_kinds_and_makers() {
+    let app = spawn().await;
+    let owner = app.owner().await;
+    let s = site(&app, &owner).await;
+    let path = format!("/api/rooms/{}/racks", s.office);
+    let (st, r) = app
+        .post(&owner, &path, json!({ "code": "P2", "rack_type": "two_post", "manufacturer": " StarTech ", "model": "2POSTRACK25" }))
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{r}");
+    assert_eq!(
+        (
+            r["rack_type"].as_str(),
+            r["manufacturer"].as_str(),
+            r["model"].as_str()
+        ),
+        (Some("two_post"), Some("StarTech"), Some("2POSTRACK25"))
+    );
+    for kind in [
+        "four_post",
+        "enclosed",
+        "wall_mount",
+        "wall_bracket",
+        "other",
+    ] {
+        let id = r["id"].as_i64().unwrap();
+        let (st, v) = app
+            .patch(
+                &owner,
+                &format!("/api/racks/{id}"),
+                json!({ "rack_type": kind }),
+            )
+            .await;
+        assert_eq!(
+            (st, v["rack_type"].as_str()),
+            (StatusCode::OK, Some(kind)),
+            "{v}"
+        );
+        assert_eq!(v["manufacturer"], "StarTech", "kept when not sent");
+    }
+    let (st, _) = app
+        .post(
+            &owner,
+            &path,
+            json!({ "code": "BAD", "rack_type": "open_frame" }),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "the old open-frame kind is now two- or four-post"
+    );
+    let (st, _) = app
+        .post(
+            &owner,
+            &path,
+            json!({ "code": "LONG", "manufacturer": "x".repeat(101) }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    // The old column keeps a value its CHECK allows.
+    let legacy: String = sqlx::query_scalar("SELECT rack_type FROM racks WHERE code = 'P2'")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(legacy, "other");
+}

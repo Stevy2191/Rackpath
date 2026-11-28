@@ -80,8 +80,11 @@ shorter than a 42U one):
 
 ## Racks
 
-**Add rack** (height in U, default 42; the code is suggested). The rack page
-shows the **front and rear elevations**:
+**Add rack** (height in U, default 42; the code is suggested). Record its
+**type** (two-post or four-post open frame, enclosed cabinet, wall-mount
+cabinet, wall-mount bracket, or other), its width and depth, and its
+**manufacturer** and **model** for tracking. The rack page shows the
+**front and rear elevations**:
 
 - **Click a free U** to add a new device there, or to place one waiting in
   Unplaced; **drag** a device to move it.

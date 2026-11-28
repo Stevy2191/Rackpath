@@ -971,7 +971,8 @@ async fn racks(c: &mut Ctx<'_>, rows: &[Value]) {
         let name = s(r, "name");
         let rack_type = match s(r, "rack_type").unwrap_or_default().as_str() {
             "wall-mount" => "wall_mount",
-            "open-frame" | "2-post" => "open_frame",
+            "2-post" => "two_post",
+            "open-frame" | "4-post" => "four_post",
             _ => "enclosed",
         };
         let width = match s(r, "rack_width").unwrap_or_default().trim_end_matches('"') {
