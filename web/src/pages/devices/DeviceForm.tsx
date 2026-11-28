@@ -31,11 +31,14 @@ const fits = (where: Placement['type'], typePlacement: string) =>
 export function DeviceForm({
   projectId,
   placement,
+  initial,
   onClose,
   onSaved,
 }: {
   projectId: number;
   placement: Placement;
+  /** Starting values, e.g. from the IP address the device is made for. */
+  initial?: { name?: string | null; hostname?: string | null; mac?: string | null };
   onClose: () => void;
   onSaved: (d: Device) => void;
 }) {
@@ -47,7 +50,9 @@ export function DeviceForm({
     device_type_id: '',
     template_id: '',
     code: '',
-    name: '',
+    name: initial?.name ?? '',
+    hostname: initial?.hostname ?? '',
+    mac: initial?.mac ?? '',
     status: 'active',
     u: placement.type === 'rack' && placement.u != null ? String(placement.u) : '',
     u_height: placement.type === 'rack' ? '1' : '',
@@ -107,6 +112,10 @@ export function DeviceForm({
           serial_number: v.serial_number,
           notes: v.notes,
         };
+        if (initial) {
+          body.hostname = v.hostname;
+          body.mac = v.mac || null;
+        }
         if (source === 'template') {
           body.template_id = Number(v.template_id);
         } else {
@@ -159,6 +168,12 @@ export function DeviceForm({
         <TextField label="Name" {...f.bind('name')} />
         <SelectField label="Status" {...f.bind('status')} options={statusOptions} />
         <TextField label="Serial number" {...f.bind('serial_number')} />
+        {initial && (
+          <>
+            <TextField label="Hostname" {...f.bind('hostname')} />
+            <TextField label="MAC address" {...f.bind('mac')} />
+          </>
+        )}
       </div>
       {placement.type === 'rack' && (
         <div className="grid-3">

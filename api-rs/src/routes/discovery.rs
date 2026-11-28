@@ -481,7 +481,7 @@ fn source_json(s: &SnmpSource) -> Value {
         warnings.push("Without a privacy password the replies (ARP and MAC tables) cross the network unencrypted");
     }
     if s.v3_auth_protocol.as_deref() == Some("sha1") {
-        warnings.push("SHA-1 is weak; use SHA-256 or better if the device supports it");
+        warnings.push("Uses SHA-1 authentication: fine where it is all the device offers (UniFi), but choose SHA-256 or better if the device supports it");
     }
     json!({
         "id": s.id, "project_id": s.project_id, "name": s.name, "host": s.host, "port": s.port,
