@@ -82,8 +82,8 @@ export function RackForm({
       )}
       {choices && where.length === 1 && <p className="small muted">In {where[0].label}</p>}
       <div className="grid-2">
-        <TextField label="Code" required maxLength={16} {...f.bind('code')} />
-        <TextField label="Name" {...f.bind('name')} />
+        <TextField label="Name" placeholder="e.g. Server rack, Network cabinet" {...f.bind('name')} />
+        <TextField label="Code" required maxLength={16} hint="Suggested; change it if you like" {...f.bind('code')} />
         <TextField label="Height (U)" type="number" min={1} max={60} required {...f.bind('u_height')} />
         <TextField label="Depth (mm)" type="number" min={1} {...f.bind('depth_mm')} />
         <SelectField label="Width" {...f.bind('width')} options={[{ value: '19in', label: '19 inch' }, { value: '23in', label: '23 inch' }, { value: '10in', label: '10 inch' }]} />

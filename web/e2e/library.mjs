@@ -81,9 +81,10 @@ export default function (test, { base, shots, allow }) {
 
   test('a built-in template is copied into the project to be changed', async (page) => {
     await page.goto(`${base}/p/${s.pid}/templates`);
+    await page.getByText(/^Built-in templates/).click();
     const row = page.locator('tbody tr').filter({ hasText: 'built-in' }).first();
     const name = (await row.locator('td').first().innerText()).trim();
-    await row.getByRole('button', { name: 'Copy to project' }).click();
+    await row.getByRole('button', { name: 'Make a copy' }).click();
     await page.getByRole('heading', { level: 1, name }).waitFor();
     assert.equal(await page.getByText('built-in', { exact: true }).count(), 0);
     assert.ok(await page.getByRole('button', { name: 'Save' }).isVisible());

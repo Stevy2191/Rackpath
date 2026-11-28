@@ -18,12 +18,43 @@ export function TemplatesPage() {
   const duplicate = async (t: TemplateSummary) => {
     try {
       const copy = await api.post<Template>(`/api/templates/${t.id}/duplicate`, { project_id: project.id });
-      toast.ok(`Copied ${t.name} into the project`);
+      toast.ok(`Copied ${t.name}; change it as you need`);
       nav(link.template(project.id, copy.id));
     } catch (e) {
       toast.error(e);
     }
   };
+  const own = (list.data ?? []).filter((t) => !t.builtin);
+  const builtins = (list.data ?? []).filter((t) => t.builtin);
+  const list_ = (rows: TemplateSummary[]) => (
+        <Table
+      rows={rows}
+      rowKey={(t) => t.id}
+      onRowClick={(t) => nav(link.template(project.id, t.id))}
+      columns={[
+        { key: 'name', label: 'Name', render: (t) => <Link to={link.template(project.id, t.id)} onClick={(e) => e.stopPropagation()}>{t.name}</Link>, sort: (t) => t.name },
+        { key: 'type', label: 'Type', render: (t) => t.device_type, sort: (t) => t.device_type },
+        { key: 'model', label: 'Model', render: (t) => [t.manufacturer, t.model].filter(Boolean).join(' ') },
+        { key: 'u', label: 'Height', render: (t) => (t.u_height == null ? '—' : t.u_height === 0 ? 'zero-U' : `${t.u_height}U`) },
+        { key: 'devices', label: 'Devices', render: (t) => t.device_count, className: 'num', sort: (t) => t.device_count },
+        {
+          key: 'kind',
+          label: '',
+          render: (t) =>
+            t.builtin ? (
+              <span className="row">
+                <Badge>built-in</Badge>
+                {canWrite && (
+                  <Button variant="ghost" icon={<Copy size={14} />} onClick={(e) => { e.stopPropagation(); duplicate(t); }}>Make a copy</Button>
+                )}
+              </span>
+            ) : (
+              <Badge tone="accent">v{t.version}</Badge>
+            ),
+        },
+      ]}
+    />
+  );
   return (
     <div>
       <PageHeader
@@ -35,33 +66,20 @@ export function TemplatesPage() {
       {!list.data ? (
         <Spinner />
       ) : (
-        <Table
-          rows={list.data}
-          rowKey={(t) => t.id}
-          onRowClick={(t) => nav(link.template(project.id, t.id))}
-          columns={[
-            { key: 'name', label: 'Name', render: (t) => <Link to={link.template(project.id, t.id)} onClick={(e) => e.stopPropagation()}>{t.name}</Link>, sort: (t) => t.name },
-            { key: 'type', label: 'Type', render: (t) => t.device_type, sort: (t) => t.device_type },
-            { key: 'model', label: 'Model', render: (t) => [t.manufacturer, t.model].filter(Boolean).join(' ') },
-            { key: 'u', label: 'Height', render: (t) => (t.u_height == null ? '—' : t.u_height === 0 ? 'zero-U' : `${t.u_height}U`) },
-            { key: 'devices', label: 'Devices', render: (t) => t.device_count, className: 'num', sort: (t) => t.device_count },
-            {
-              key: 'kind',
-              label: '',
-              render: (t) =>
-                t.builtin ? (
-                  <span className="row">
-                    <Badge>built-in</Badge>
-                    {canWrite && (
-                      <Button variant="ghost" icon={<Copy size={14} />} onClick={(e) => { e.stopPropagation(); duplicate(t); }}>Copy to project</Button>
-                    )}
-                  </span>
-                ) : (
-                  <Badge tone="accent">v{t.version}</Badge>
-                ),
-            },
-          ]}
-        />
+        <>
+          {own.length === 0 ? (
+            <p className="muted">
+              No templates of your own yet. A template describes a model once (its ports, height and power) so devices made from it get all of that. Start from a
+              built-in one below, or make a <strong>New template</strong>.
+            </p>
+          ) : (
+            list_(own)
+          )}
+          <details className="more" open={own.length === 0}>
+            <summary>Built-in templates ({builtins.length}): switches, patch panels, servers, UPSes and more. Make a copy to change one.</summary>
+            {list_(builtins)}
+          </details>
+        </>
       )}
       {adding && <NewTemplate projectId={project.id} onClose={() => setAdding(false)} onSaved={(t) => nav(link.template(project.id, t.id))} />}
     </div>

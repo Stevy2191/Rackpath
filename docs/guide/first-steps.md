@@ -24,9 +24,11 @@ devices, addresses and integrations. Most organisations need one; use more
 when parts of the network are run by different people or should be kept
 apart (a customer each, for an MSP).
 
-1. Open **Projects** → **New project**.
-2. Give it a short **code** (e.g. `ACME`) and a name. The code starts every
-   path in Rackpath: `ACME/HQ/2/MDF/RK01/SW01`.
+Right after your first sign-in Rackpath asks you to **name your first
+project** (e.g. "Home"). Its short **code** is filled in from the name
+(`HOME`); change it if you like. The code starts every path in Rackpath:
+`HOME/HOUSE/RK01/SW01`. Add more projects later from **Projects** →
+**New project**.
 
 The sidebar shows the current project. Rackpath remembers the last one you
 used, also on account pages.
@@ -41,8 +43,12 @@ ACME / HQ / 2 / MDF / RK01 / SW01 / 24
 project  location  floor  room  rack  device  port
 ```
 
-- Codes are 1–16 characters. Leave the code empty when adding a device and
-  Rackpath picks the next free one from the device type (`SW01`, `SW02`…).
+- Codes are 1–16 characters. Forms ask for the **name** first and fill in
+  the code for you: from the name for projects and locations ("Living room"
+  → `LIVING-ROOM`), and the next free one for racks and devices (`RK01`,
+  `SW01`, `SW02`…). Change any of them if you like.
+- On a one-floor location, the automatic floor `0` and room `DEFAULT` are
+  left out of what you see: `HOUSE / RK01`, not `HOUSE / 0 / DEFAULT / RK01`.
 - Devices brought in by an integration get a code made from their name
   (`LIVING-ROOM-AP`), which you can change.
 - A device also has a free-text **name**, shown next to its code.

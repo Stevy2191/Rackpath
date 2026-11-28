@@ -75,8 +75,8 @@ pub async fn search(
                 CASE e.kind
                     WHEN 'device' THEN (SELECT name FROM devices WHERE id = e.ref_id)
                     WHEN 'port' THEN (SELECT d.name FROM ports o JOIN devices d ON d.id = o.device_id WHERE o.id = e.ref_id)
-                    WHEN 'address' THEN (SELECT d.name FROM ip_addresses a JOIN devices d ON d.id = a.device_id
-                                         WHERE a.id = e.ref_id)
+                    WHEN 'address' THEN (SELECT COALESCE(d.name, a.description, a.dns_name) FROM ip_addresses a
+                                         LEFT JOIN devices d ON d.id = a.device_id WHERE a.id = e.ref_id)
                     WHEN 'location' THEN (SELECT name FROM locations WHERE id = e.ref_id)
                     WHEN 'room' THEN (SELECT name FROM rooms WHERE id = e.ref_id)
                     WHEN 'rack' THEN (SELECT name FROM racks WHERE id = e.ref_id)

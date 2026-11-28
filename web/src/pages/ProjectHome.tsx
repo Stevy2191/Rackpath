@@ -71,12 +71,16 @@ export function ProjectHome() {
               <Link to={`/p/${project.id}/devices?unplaced=1`}>See them</Link>
             </div>
           )}
-          <div className="grid-3" style={{ marginBottom: '1.25rem' }}>
-            <Card title="Locations"><div className="stat">{locations.data.length}</div></Card>
-            <Card title="Rooms"><div className="stat">{totals.rooms}</div></Card>
-            <Card title="Racks"><div className="stat">{totals.racks}</div></Card>
-            <Card title="Placed devices"><div className="stat">{totals.devices}</div></Card>
-          </div>
+          {locations.data.length > 0 && (
+            <div className="grid-3" style={{ marginBottom: '1.25rem' }}>
+              <Card title="Locations"><div className="stat">{locations.data.length}</div></Card>
+              <Card title="Racks"><div className="stat">{totals.racks}</div></Card>
+              <Card title="Placed devices"><div className="stat">{totals.devices}</div></Card>
+              <Card title="Waiting in Unplaced">
+                <div className="stat">{waiting > 0 ? <Link to={`/p/${project.id}/devices?unplaced=1`}>{waitingLabel}</Link> : 0}</div>
+              </Card>
+            </div>
+          )}
           {locations.data.length === 0 ? (
             <Empty title="No locations yet">
               A location is a building: your house, an office, a data centre. Add one to start placing racks and devices.
@@ -93,7 +97,7 @@ export function ProjectHome() {
                     <div>{l.name}</div>
                     {l.site && <div className="small muted">{l.site}</div>}
                     <div className="small muted">
-                      {l.counts.floors} floor(s) · {l.counts.racks} rack(s) · {l.counts.devices} device(s)
+                      {[l.counts.floors > 1 ? `${l.counts.floors} floors` : null, `${l.counts.racks} rack(s)`, `${l.counts.devices} device(s)`].filter(Boolean).join(' · ')}
                     </div>
                   </div>
                 </Link>
@@ -128,7 +132,9 @@ function GetStarted({
     <li className={`step${done ? ' step-done' : ''}`}>
       <span className="step-n" aria-hidden>{done ? <Check size={14} /> : n}</span>
       <div className="stack">
-        <strong>{title}</strong>
+        <div>
+          <strong>{title}</strong>
+        </div>
         {!done && children}
       </div>
     </li>

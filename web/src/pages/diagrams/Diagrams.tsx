@@ -59,7 +59,7 @@ export function DiagramsPage() {
       {!list.data ? (
         <Spinner />
       ) : list.data.length === 0 ? (
-        <Empty title="No diagrams yet" />
+        <Empty title="No diagrams yet">A diagram is a drawing of your network: boxes for devices, lines between them. A line can stand for a documented cable, so the drawing shows where it really runs.</Empty>
       ) : (
         <Table
           rows={list.data}
