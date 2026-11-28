@@ -168,7 +168,7 @@ export type RackSummary = Rack & { device_count: number };
 export type Placement =
   | { type: 'room'; room_id: number; x: number | null; y: number | null; rotation: number | null }
   | { type: 'rack'; rack_id: number; u: number | null; face: 'front' | 'rear' | 'both'; mount: Mount }
-  | { type: 'tray'; tray_id: number }
+  | { type: 'tray'; tray_id: number; /** Left to right on the shelf, from 1. */ position?: number | null }
   | { type: 'unplaced' };
 
 export type Mount = 'full_width' | 'half_left' | 'half_right' | 'zero_u_left' | 'zero_u_right';

@@ -436,3 +436,17 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .rack-row-head { display: flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.4rem; border-radius: 6px; background: var(--color-bg-subtle); }
 .rack-row-head[draggable='true'] { cursor: grab; }
 .rack-row-item .rack-elevation { flex: none; }
+
+/* Devices sitting on a shelf, side by side inside the shelf's box. */
+.shelf-items { display: flex; gap: 2px; width: 100%; height: 100%; min-width: 0; }
+.shelf-item {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.3rem; padding: 0 0.3rem;
+  font: inherit; font-size: 0.72rem; text-align: left; overflow: hidden; white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--color-border-strong); border-left: 3px solid var(--color-success); border-radius: 3px;
+  background: var(--color-bg-elevated); color: var(--color-text);
+}
+.shelf-item[draggable='true'] { cursor: grab; }
+.shelf-item.selected { outline: 2px solid var(--color-accent); outline-offset: -1px; }
+.shelf-item.status-planned { border-left-color: var(--color-info); }
+.shelf-item.status-faulty { border-left-color: var(--color-danger); }
+.shelf-item.status-spare, .shelf-item.status-retired { border-left-color: var(--color-text-faint); }

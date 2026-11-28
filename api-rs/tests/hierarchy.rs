@@ -544,7 +544,8 @@ async fn rack_fit_and_placement_rules() {
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::CREATED,
+        "small switches sit on shelves too"
     );
     assert_eq!(
         device(
@@ -580,7 +581,11 @@ async fn rack_fit_and_placement_rules() {
 
     // The rack view lists everything; moving the rack moves its contents.
     let (_, rack) = app.get(&owner, &format!("/api/racks/{}", s.rack)).await;
-    assert_eq!(rack["devices"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        rack["devices"].as_array().unwrap().len(),
+        9,
+        "including the switch now on the shelf"
+    );
     assert_eq!(
         app.patch(
             &owner,
@@ -1562,4 +1567,90 @@ async fn rack_kinds_and_makers() {
         .await
         .unwrap();
     assert_eq!(legacy, "other");
+}
+
+#[tokio::test]
+async fn devices_sit_side_by_side_on_a_shelf() {
+    let app = spawn().await;
+    let owner = app.owner().await;
+    let s = site(&app, &owner).await;
+    let p = s.project;
+    let (_, shelf) = device(
+        &app,
+        &owner,
+        p,
+        json!({ "device_type": "tray", "placement": in_rack(s.rack, 20.0) }),
+    )
+    .await;
+    let shelf_id = shelf["id"].as_i64().unwrap();
+    let mut ids = Vec::new();
+    for name in ["pve1", "pve2", "pve3"] {
+        let (st, d) = device(&app, &owner, p, json!({ "device_type": "server", "name": name, "placement": { "type": "tray", "tray_id": shelf_id } })).await;
+        assert_eq!(
+            st,
+            StatusCode::CREATED,
+            "servers (mini PCs) go on shelves: {d}"
+        );
+        ids.push(d["id"].as_i64().unwrap());
+    }
+    let order = |v: &Value| -> Vec<(String, i64)> {
+        v["on_tray"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["name"].as_str().unwrap().to_string(),
+                    d["placement"]["position"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let (_, v) = app.get(&owner, &format!("/api/devices/{shelf_id}")).await;
+    assert_eq!(
+        order(&v),
+        [("pve1".into(), 1), ("pve2".into(), 2), ("pve3".into(), 3)],
+        "added at the end"
+    );
+
+    // Reordering: pve3 to the far left; editing other fields keeps positions.
+    for (id, pos) in [(ids[2], 1), (ids[0], 2), (ids[1], 3)] {
+        let (st, r) = app
+            .patch(
+                &owner,
+                &format!("/api/devices/{id}"),
+                json!({ "placement": { "type": "tray", "tray_id": shelf_id, "position": pos } }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+    }
+    app.patch(
+        &owner,
+        &format!("/api/devices/{}", ids[0]),
+        json!({ "notes": "Proxmox node" }),
+    )
+    .await;
+    let (_, v) = app.get(&owner, &format!("/api/devices/{shelf_id}")).await;
+    assert_eq!(
+        order(&v),
+        [("pve3".into(), 1), ("pve1".into(), 2), ("pve2".into(), 3)]
+    );
+    let (st, _) = app
+        .patch(
+            &owner,
+            &format!("/api/devices/{}", ids[0]),
+            json!({ "placement": { "type": "tray", "tray_id": shelf_id, "position": 100 } }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // The rack lists them, with their shelf and position.
+    let (_, rack) = app.get(&owner, &format!("/api/racks/{}", s.rack)).await;
+    let on_shelf = rack["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["placement"]["tray_id"] == shelf_id)
+        .count();
+    assert_eq!(on_shelf, 3);
 }

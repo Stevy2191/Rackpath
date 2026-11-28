@@ -55,6 +55,7 @@ pub struct DeviceRow {
     pub rack_face: Option<String>,
     pub rack_mount: Option<String>,
     pub parent_device_id: Option<i64>,
+    pub tray_position: Option<i64>,
     pub u_height_half: Option<i64>,
     pub depth: Option<String>,
     pub manufacturer: Option<String>,
@@ -92,7 +93,7 @@ macro_rules! device_select {
     () => {
         "SELECT d.id, d.project_id, d.device_type_id, dt.key AS type_key, dt.label AS type_label, dt.prefix AS type_prefix, \
          dt.placement AS type_placement, d.code, d.name, d.room_id, d.plan_x, d.plan_y, d.plan_rotation, d.rack_id, \
-         d.rack_pos_half, d.rack_face, d.rack_mount, d.parent_device_id, d.u_height_half, d.depth, d.manufacturer, d.model, \
+         d.rack_pos_half, d.rack_face, d.rack_mount, d.parent_device_id, d.tray_position, d.u_height_half, d.depth, d.manufacturer, d.model, \
          d.serial_number, d.asset_tag, d.purchase_date, d.warranty_expiry, d.in_service_date, d.responsible_user_id, \
          d.status, d.hostname, d.mac, d.os, d.firmware, d.source, d.external_id, d.icon_color, d.text_color, d.notes, \
          d.template_id, d.template_version, d.source_integration_id, d.missing_from_source_at, d.external_url, \
@@ -113,7 +114,7 @@ impl DeviceRow {
                 "face": self.rack_face, "mount": self.rack_mount,
             })
         } else if let Some(tray_id) = self.parent_device_id {
-            json!({ "type": "tray", "tray_id": tray_id })
+            json!({ "type": "tray", "tray_id": tray_id, "position": self.tray_position })
         } else {
             json!({ "type": "unplaced" })
         }
@@ -291,7 +292,7 @@ pub async fn get_one(
     if device.type_key == TRAY_KEY {
         let children = sqlx::query_as::<_, DeviceRow>(concat!(
             device_select!(),
-            "WHERE d.parent_device_id = ? ORDER BY d.code"
+            "WHERE d.parent_device_id = ? ORDER BY d.tray_position IS NULL, d.tray_position, d.code"
         ))
         .bind(id)
         .fetch_all(&mut *conn)
@@ -322,6 +323,9 @@ pub enum PlacementIn {
     },
     Tray {
         tray_id: i64,
+        /// Left to right on the shelf, from 1. Omitted: at the end.
+        #[serde(default)]
+        position: Option<i64>,
     },
     Unplaced,
 }
@@ -338,6 +342,7 @@ struct Resolved {
     face: Option<Face>,
     mount: Option<Mount>,
     tray_id: Option<i64>,
+    tray_position: Option<i64>,
 }
 
 async fn resolve(
@@ -356,6 +361,7 @@ async fn resolve(
         face: None,
         mount: None,
         tray_id: None,
+        tray_position: None,
     };
     let same_project = |pid: i64| -> AppResult<()> {
         if pid != project_id {
@@ -421,7 +427,7 @@ async fn resolve(
             r.mount = Some(mount);
             Ok(r)
         }
-        PlacementIn::Tray { tray_id } => {
+        PlacementIn::Tray { tray_id, position } => {
             let tray = hierarchy::find(conn, ScopeType::Device, *tray_id)
                 .await?
                 .ok_or_else(|| AppError::bad("Tray not found"))?;
@@ -439,6 +445,19 @@ async fn resolve(
             }
             let mut r = blank(Target::Tray, tray.chain, format!("d:{tray_id}"));
             r.tray_id = Some(*tray_id);
+            r.tray_position = match position {
+                Some(p) if (1..=99).contains(p) => Some(*p),
+                Some(_) => return Err(AppError::bad("The position on the shelf must be 1 to 99")),
+                None => Some(
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT COALESCE(MAX(tray_position), 0) + 1 FROM devices WHERE parent_device_id = ?",
+                    )
+                    .bind(tray_id)
+                    .fetch_one(&mut *conn)
+                    .await?
+                    .min(99),
+                ),
+            };
             Ok(r)
         }
     }
@@ -792,10 +811,10 @@ pub async fn create_in(
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO devices (project_id, device_type_id, code, name, room_id, plan_x, plan_y, plan_rotation, rack_id,
-         rack_pos_half, rack_face, rack_mount, parent_device_id, u_height_half, depth, manufacturer, model, serial_number,
-         asset_tag, purchase_date, warranty_expiry, in_service_date, responsible_user_id, status, hostname, mac, os,
-         firmware, icon_color, text_color, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         rack_pos_half, rack_face, rack_mount, parent_device_id, tray_position, u_height_half, depth, manufacturer, model,
+         serial_number, asset_tag, purchase_date, warranty_expiry, in_service_date, responsible_user_id, status, hostname,
+         mac, os, firmware, icon_color, text_color, notes, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(project_id)
     .bind(type_id)
@@ -810,6 +829,7 @@ pub async fn create_in(
     .bind(target.face.map(Face::as_str))
     .bind(target.mount.map(Mount::as_str))
     .bind(target.tray_id)
+    .bind(target.tray_position)
     .bind(height_half)
     .bind(&depth)
         .bind(text(body.manufacturer).or(template.as_ref().and_then(|(_, p)| p.t.manufacturer.clone())))
@@ -924,7 +944,10 @@ pub async fn update_in(
             face: old.rack_face.clone(),
             mount: old.rack_mount.clone(),
         },
-        (_, _, Some(tray_id)) => PlacementIn::Tray { tray_id },
+        (_, _, Some(tray_id)) => PlacementIn::Tray {
+            tray_id,
+            position: old.tray_position,
+        },
         _ => PlacementIn::Unplaced,
     };
     let moving = body.placement.is_some();
@@ -1024,7 +1047,8 @@ pub async fn update_in(
 
     sqlx::query(
         "UPDATE devices SET device_type_id = ?, code = ?, name = ?, room_id = ?, plan_x = ?, plan_y = ?, plan_rotation = ?,
-         rack_id = ?, rack_pos_half = ?, rack_face = ?, rack_mount = ?, parent_device_id = ?, u_height_half = ?, depth = ?,
+         rack_id = ?, rack_pos_half = ?, rack_face = ?, rack_mount = ?, parent_device_id = ?, tray_position = ?,
+         u_height_half = ?, depth = ?,
          manufacturer = ?, model = ?, serial_number = ?, asset_tag = ?, purchase_date = ?, warranty_expiry = ?,
          in_service_date = ?, responsible_user_id = ?, status = ?, hostname = ?, mac = ?, os = ?, firmware = ?,
          icon_color = ?, text_color = ?, notes = ?, updated_at = ? WHERE id = ?",
@@ -1041,6 +1065,7 @@ pub async fn update_in(
     .bind(target.face.map(Face::as_str))
     .bind(target.mount.map(Mount::as_str))
     .bind(target.tray_id)
+    .bind(target.tray_position)
     .bind(height_half)
     .bind(&depth)
     .bind(merge_text(body.manufacturer, old.manufacturer.clone()))
@@ -1191,7 +1216,10 @@ pub async fn next_code(
             face: None,
             mount: None,
         },
-        (None, None, Some(tray_id)) => PlacementIn::Tray { tray_id },
+        (None, None, Some(tray_id)) => PlacementIn::Tray {
+            tray_id,
+            position: None,
+        },
         (None, None, None) => PlacementIn::Unplaced,
         _ => {
             return Err(AppError::bad(

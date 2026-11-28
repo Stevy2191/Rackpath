@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { join } from 'node:path';
 
 export default function (test, { base, shots }) {
-  const snap = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }));
+  const snap = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }));
   const s = {};
   const call = async (page, method, path, data) => {
     const r = await page.request[method](base + path, data ? { data } : undefined);
@@ -114,5 +114,34 @@ export default function (test, { base, shots }) {
     await page.getByText(/and linked 10\.77\.0\.5 to it/).waitFor();
     await page.locator('.kv').getByRole('link', { name: /PR01 · Office printer/ }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Create device' }).count(), 0);
+  });
+
+  test('mini PCs sit side by side on a shelf, in the order they stand', async (page) => {
+    const shelf = await call(page, 'post', `/api/projects/${s.pid}/devices`, {
+      device_type: 'tray', name: 'Mini PC shelf', placement: { type: 'rack', rack_id: s.rack, u: 5, face: 'front', mount: 'full_width' },
+    });
+    for (const name of ['pve1', 'pve2', 'pve3']) {
+      await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'server', name, placement: { type: 'tray', tray_id: shelf.id } });
+    }
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    const items = page.getByLabel(`On shelf ${shelf.code}`).locator('.shelf-item');
+    await items.nth(2).waitFor();
+    const names = async () => (await items.locator('.rack-device-name').allInnerTexts()).join(' ');
+    assert.equal(await names(), 'pve1 pve2 pve3');
+    await items.nth(0).scrollIntoViewIfNeeded();
+    await snap(page, 'shelf');
+    // Drag pve3 onto pve1: it goes first.
+    await items.nth(2).dragTo(items.nth(0));
+    await page.waitForFunction((code) => [...document.querySelectorAll(`[aria-label="On shelf ${code}"] .rack-device-name`)].map((e) => e.textContent).join(' ') === 'pve3 pve1 pve2', shelf.code);
+    // The shelf's panel adds a fourth.
+    await page.locator('.rack-device', { has: page.getByLabel(`On shelf ${shelf.code}`) }).click({ position: { x: 3, y: 3 } });
+    await page.getByText(`On ${shelf.code} (3)`).waitFor();
+    await page.getByRole('button', { name: 'Add on shelf' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Type').selectOption({ label: 'Server' });
+    await dlg.getByLabel('Name', { exact: true }).fill('pve4');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.waitForFunction((code) => document.querySelectorAll(`[aria-label="On shelf ${code}"] .shelf-item`).length === 4, shelf.code);
   });
 }

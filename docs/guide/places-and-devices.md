@@ -91,7 +91,11 @@ cabinet, wall-mount bracket, or other), its width and depth, and its
 - Positions go in **half-U** steps. A device can be full depth or front/rear
   only, full width or a left/right half.
 - **Zero-U** devices (vertical PDUs, cable managers) mount on the sides.
-- **Trays** (shelves) hold devices that don't mount on rails.
+- **Shelves** (the *Shelf / tray* type) hold devices that don't mount on
+  rails: mini PCs, small switches, a NAS box. Mount the shelf in the rack,
+  then click it and use **Add on shelf** or **Place from Unplaced**. What's
+  on a shelf is drawn side by side inside it (three mini PCs share the 1U),
+  and you drag them to match the order they stand in.
 - The **patching view** lists every port in the rack with both cables, its
   VLANs and where the chain ends (see [Cabling](cabling.md)).
 - The **power** tab sums the load per feed (see

@@ -14,7 +14,7 @@ import { RackPowerPanel } from '../power/Power';
 import { Crumbs, DeleteModal, KeyValues, num, useForm } from './common';
 import { MoveRack } from './Move';
 import { BomButton, ReportButton } from '../Exports';
-import { PlaceInRack, useUnplaced, type RoomChoice } from './Quick';
+import { PlaceInRack, PlaceOnShelf, saveShelfOrder, useUnplaced, type RoomChoice } from './Quick';
 
 export function RackForm({
   rooms,
@@ -116,7 +116,9 @@ export function RackPage() {
   const [params, setParams] = useSearchParams();
   const view = (['patching', 'power'] as const).find((v) => v === params.get('view')) ?? 'elevation';
   const [selected, setSelected] = useState<number | null>(null);
-  const [modal, setModal] = useState<{ type: 'edit' | 'delete' | 'move' | 'move-rack' } | { type: 'add' | 'place' | 'choose'; u: number | null } | null>(null);
+  const [modal, setModal] = useState<
+    { type: 'edit' | 'delete' | 'move' | 'move-rack' } | { type: 'add' | 'place' | 'choose'; u: number | null } | { type: 'shelf-add' | 'shelf-place'; shelf: Device } | null
+  >(null);
   const [placed, setPlaced] = useState(0);
   const unplaced = useUnplaced(project.id, 'rack', placed);
   const waiting = unplaced.devices?.length ?? 0;
@@ -213,6 +215,14 @@ export function RackPage() {
               onSelect={setSelected}
               onAdd={edit ? (u) => setModal({ type: waiting > 0 ? 'choose' : 'add', u }) : undefined}
               onMove={edit ? move : undefined}
+              onShelfReorder={
+                edit
+                  ? (shelf, ordered) =>
+                      saveShelfOrder(shelf.id, ordered)
+                        .then(rack.reload)
+                        .catch((e) => setError(message(e)))
+                  : undefined
+              }
             />
             <ZeroU devices={zero('zero_u_right')} label="Right" onSelect={setSelected} selected={selected} />
           </div>
@@ -225,7 +235,12 @@ export function RackPage() {
                   rows={[
                     ['Type', sel.device_type.label],
                     ['Model', [sel.manufacturer, sel.model].filter(Boolean).join(' ')],
-                    ['Position', describe(sel.placement as RackSlot, sel.u_height, r)],
+                    [
+                      'Position',
+                      sel.placement.type === 'tray'
+                        ? `On shelf ${devices.find((x) => x.id === (sel.placement as { tray_id: number }).tray_id)?.code ?? ''}, ${ordinal(sel.placement.position)} from the left`
+                        : describe(sel.placement as RackSlot, sel.u_height, r),
+                    ],
                     ['Status', <Badge tone={sel.status === 'active' ? 'ok' : sel.status === 'faulty' ? 'danger' : 'neutral'}>{sel.status}</Badge>],
                     ['Serial', sel.serial_number],
                     ['Hostname', sel.hostname],
@@ -235,6 +250,17 @@ export function RackPage() {
                   <Link to={link.device(project.id, sel.id)}>Open device</Link>
                   {edit && <Button variant="ghost" onClick={() => setModal({ type: 'move' })}>Move…</Button>}
                 </div>
+                {sel.device_type.key === 'tray' && (
+                  <ShelfPanel
+                    shelf={sel}
+                    items={devices.filter((x) => x.placement.type === 'tray' && x.placement.tray_id === sel.id)}
+                    projectId={project.id}
+                    canEdit={edit}
+                    waiting={(unplaced.devices ?? []).length > 0}
+                    onAdd={() => setModal({ type: 'shelf-add', shelf: sel })}
+                    onPlace={() => setModal({ type: 'shelf-place', shelf: sel })}
+                  />
+                )}
               </div>
             </Card>
           ) : (
@@ -307,6 +333,25 @@ export function RackPage() {
           }}
         />
       )}
+      {modal?.type === 'shelf-add' && (
+        <DeviceForm
+          projectId={project.id}
+          placement={{ type: 'tray', tray_id: modal.shelf.id }}
+          onClose={() => setModal(null)}
+          onSaved={() => rack.reload()}
+        />
+      )}
+      {modal?.type === 'shelf-place' && (
+        <PlaceOnShelf
+          projectId={project.id}
+          shelfId={modal.shelf.id}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setPlaced((n) => n + 1);
+            rack.reload();
+          }}
+        />
+      )}
       {modal?.type === 'move' && sel && <MoveDevice device={sel} projectId={project.id} onClose={() => setModal(null)} onSaved={rack.reload} />}
       {modal?.type === 'delete' && (
         <DeleteModal
@@ -333,6 +378,56 @@ function RackEdit({ rack, projectId, onClose, onSaved }: { rack: Rack; projectId
   );
   if (!rooms.data) return null;
   return <RackForm rooms={rooms.data} projectId={projectId} existing={rack} onClose={onClose} onSaved={onSaved} />;
+}
+
+function ordinal(n: number | null | undefined): string {
+  if (!n) return 'at the end';
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+  return `${n}${s}`;
+}
+
+/** What's on a shelf, with buttons to add to it. */
+export function ShelfPanel({
+  shelf,
+  items,
+  projectId,
+  canEdit,
+  waiting,
+  onAdd,
+  onPlace,
+}: {
+  shelf: Device;
+  items: Device[];
+  projectId: number;
+  canEdit: boolean;
+  waiting: boolean;
+  onAdd: () => void;
+  onPlace: () => void;
+}) {
+  const sorted = [...items].sort((a, b) => ((a.placement as { position?: number | null }).position ?? 99) - ((b.placement as { position?: number | null }).position ?? 99));
+  return (
+    <div className="stack">
+      <strong className="small">On {shelf.code} ({sorted.length})</strong>
+      {sorted.length === 0 ? (
+        <p className="small muted">Nothing yet. Mini PCs, small switches and other boxes that don't mount on rails sit on shelves.</p>
+      ) : (
+        <ol className="small">
+          {sorted.map((d) => (
+            <li key={d.id}>
+              <Link to={link.device(projectId, d.id)} className="mono">{d.code}</Link> {d.name}
+            </li>
+          ))}
+        </ol>
+      )}
+      {canEdit && (
+        <div className="row">
+          <Button variant="ghost" icon={<Plus size={14} />} onClick={onAdd}>Add on shelf</Button>
+          {waiting && <Button variant="ghost" icon={<ArrowDownToLine size={14} />} onClick={onPlace}>Place from Unplaced</Button>}
+        </div>
+      )}
+      {canEdit && sorted.length > 1 && <p className="small muted">Drag them in the drawing to change the order.</p>}
+    </div>
+  );
 }
 
 /** A position as people read it on the rack (U1 at the top for top-down racks). */
@@ -382,6 +477,7 @@ export function Elevation({
   onAdd,
   onMove,
   findDevice,
+  onShelfReorder,
 }: {
   rack: Rack;
   devices: Device[];
@@ -392,11 +488,19 @@ export function Elevation({
   onMove?: (d: Device, u: number) => void;
   /** Finds a dragged device that may come from another rack. */
   findDevice?: (id: string) => Device | undefined;
+  /** Saves a new left-to-right order of the devices on a shelf. */
+  onShelfReorder?: (shelf: Device, ordered: Device[]) => void;
 }) {
   const U = rack.u_height;
   const rows = U * 2;
   const [over, setOver] = useState<number | null>(null);
   const placed = devices.filter((d) => d.placement.type === 'rack' && d.placement.u != null && !d.placement.mount.startsWith('zero'));
+  // What sits on each shelf, left to right.
+  const onShelf = (shelf: Device) =>
+    devices
+      .filter((c) => c.placement.type === 'tray' && c.placement.tray_id === shelf.id)
+      .sort((a, b) => ((a.placement as { position?: number | null }).position ?? 99) - ((b.placement as { position?: number | null }).position ?? 99) || a.code.localeCompare(b.code));
+  const [dragItem, setDragItem] = useState<number | null>(null);
   const label = (n: number) => (rack.numbering === 'bottom_up' ? n : U - n + 1);
   const rowOf = (u: number, h: number) => rows - (u - 1) * 2 - h * 2 + 1;
   const drop = (u: number) => (e: DragEvent) => {
@@ -444,12 +548,59 @@ export function Elevation({
             title={`${d.code}${d.name ? ` – ${d.name}` : ''}`}
             data-device={d.code}
           >
-            {mine && (
-              <>
-                <span className="mono">{d.code}</span>
-                {h >= 1 && <span className="rack-device-name">{d.name ?? d.model ?? d.device_type.label}</span>}
-              </>
-            )}
+            {mine && (() => {
+              const kids = d.device_type.key === 'tray' ? onShelf(d) : [];
+              if (kids.length === 0) {
+                return (
+                  <>
+                    <span className="mono">{d.code}</span>
+                    {h >= 1 && <span className="rack-device-name">{d.name ?? d.model ?? d.device_type.label}</span>}
+                  </>
+                );
+              }
+              return (
+                <div className="shelf-items" aria-label={`On shelf ${d.code}`}>
+                  {kids.map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      className={`shelf-item status-${k.status}${selected === k.id ? ' selected' : ''}`}
+                      title={`${k.code}${k.name ? ` – ${k.name}` : ''} (on shelf ${d.code})`}
+                      data-device={k.code}
+                      draggable={!!onShelfReorder}
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.setData('text/rackpath-shelf-item', String(k.id));
+                        setDragItem(k.id);
+                      }}
+                      onDragEnd={() => setDragItem(null)}
+                      onDragOver={(e) => {
+                        if (onShelfReorder && dragItem != null && kids.some((x) => x.id === dragItem)) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }
+                      }}
+                      onDrop={(e) => {
+                        const moved = kids.find((x) => String(x.id) === e.dataTransfer.getData('text/rackpath-shelf-item'));
+                        if (!moved || !onShelfReorder || moved.id === k.id) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const rest = kids.filter((x) => x.id !== moved.id);
+                        rest.splice(rest.indexOf(k), 0, moved);
+                        onShelfReorder(d, rest);
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelect(k.id);
+                      }}
+                    >
+                      <span className="mono">{k.code}</span>
+                      <span className="rack-device-name">{k.name ?? ''}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         );
       })}

@@ -104,7 +104,7 @@ function AddRackFlow({ projectId, locationId, onClose, onSaved }: { projectId: n
 // ---------------------------------------------------------------- placing
 
 /** Devices waiting in Unplaced that can go in a rack, or in a room. */
-export function useUnplaced(projectId: number, where: 'rack' | 'room', version = 0) {
+export function useUnplaced(projectId: number, where: 'rack' | 'room' | 'shelf', version = 0) {
   const types = useDeviceTypes(projectId);
   const list = useLoad(
     () => api.get<{ devices: Device[] }>(`/api/projects/${projectId}/devices${qs({ unplaced: true, limit: 200 })}`).then((r) => r.devices),
@@ -112,6 +112,7 @@ export function useUnplaced(projectId: number, where: 'rack' | 'room', version =
   );
   const fits = (d: Device) => {
     const p = types.data?.find((t) => t.id === d.device_type.id)?.placement;
+    if (where === 'shelf') return d.device_type.key !== 'tray';
     return where === 'rack' ? p === 'rack' || p === 'either' || p === 'tray' : p === 'floor' || p === 'either';
   };
   return { devices: list.data && types.data ? list.data.filter(fits) : null, error: list.error ?? types.error, reload: list.reload };
@@ -228,4 +229,51 @@ export function PlaceInRoom({ projectId, roomId, onClose, onSaved }: { projectId
       )}
     </FormModal>
   );
+}
+
+/** Puts an Unplaced device on a shelf, at the right end. */
+export function PlaceOnShelf({ projectId, shelfId, onClose, onSaved }: { projectId: number; shelfId: number; onClose: () => void; onSaved: (d: Device) => void }) {
+  const toast = useToast();
+  const unplaced = useUnplaced(projectId, 'shelf');
+  const [deviceId, setDeviceId] = useState('');
+  useEffect(() => {
+    if (!deviceId && unplaced.devices?.length) setDeviceId(String(unplaced.devices[0].id));
+  }, [deviceId, unplaced.devices]);
+  return (
+    <FormModal
+      title="Place a device on this shelf"
+      submitLabel="Place it"
+      onClose={onClose}
+      onSubmit={async () => {
+        if (!deviceId) throw new Error('Choose a device');
+        const d = await api.patch<Device>(`/api/devices/${deviceId}`, { placement: { type: 'tray', tray_id: shelfId } });
+        toast.ok(`Placed ${d.code} on the shelf`);
+        onSaved(d);
+      }}
+    >
+      {!unplaced.devices ? (
+        <Spinner />
+      ) : unplaced.devices.length === 0 ? (
+        <p className="small muted">No devices are waiting in Unplaced.</p>
+      ) : (
+        <SelectField
+          label="Device"
+          hint="It goes at the right end of the shelf; drag it in the rack drawing to reorder"
+          value={deviceId}
+          onChange={(e) => setDeviceId(e.target.value)}
+          options={unplaced.devices.map((d) => ({ value: String(d.id), label: label(d) }))}
+        />
+      )}
+    </FormModal>
+  );
+}
+
+/** Saves a new left-to-right order for the devices on a shelf. */
+export async function saveShelfOrder(shelfId: number, ordered: Device[]): Promise<void> {
+  for (const [i, d] of ordered.entries()) {
+    const p = d.placement;
+    if (p.type !== 'tray' || p.position !== i + 1) {
+      await api.patch(`/api/devices/${d.id}`, { placement: { type: 'tray', tray_id: shelfId, position: i + 1 } });
+    }
+  }
 }

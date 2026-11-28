@@ -13,6 +13,8 @@ import { CsvButton, ReportButton } from '../Exports';
 import { Badge, Button, Card, ErrorBox, PageHeader, SelectField, Spinner, Table, Tabs, TextField, fmtTime, message, useLoad, useToast } from '../../ui';
 import { Crumbs, DeleteModal, KeyValues, useDeviceTypes } from '../places/common';
 import { DeviceEdit, DeviceForm, MoveDevice, STATUSES, type PlaceOption } from './DeviceForm';
+import { ShelfPanel } from '../places/Rack';
+import { PlaceOnShelf } from '../places/Quick';
 
 export const statusTone = (s: Device['status']) => (s === 'active' ? 'ok' : s === 'faulty' ? 'danger' : s === 'planned' ? 'info' : s === 'spare' ? 'accent' : 'neutral');
 
@@ -176,7 +178,7 @@ export function DevicePage() {
   const nav = useNavigate();
   const toast = useToast();
   const dev = useLoad(() => api.get<Device>(`/api/devices/${id}`), [id]);
-  const [modal, setModal] = useState<'edit' | 'move' | 'delete' | 'tags' | null>(null);
+  const [modal, setModal] = useState<'edit' | 'move' | 'delete' | 'tags' | 'shelf-add' | 'shelf-place' | null>(null);
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') ?? 'overview') as 'overview' | 'ports' | 'power' | 'addresses';
   if (dev.error) return <ErrorBox error={dev.error} onRetry={dev.reload} />;
@@ -256,15 +258,17 @@ export function DevicePage() {
               />
             </Card>
           </div>
-          {d.on_tray && d.on_tray.length > 0 && (
+          {d.device_type.key === 'tray' && d.placement.type === 'rack' && (
             <Card title="On this shelf" className="mt">
-              <ul className="list">
-                {d.on_tray.map((c) => (
-                  <li key={c.id}>
-                    <Link to={link.device(project.id, c.id)} className="mono">{c.code}</Link> {c.name}
-                  </li>
-                ))}
-              </ul>
+              <ShelfPanel
+                shelf={d}
+                items={d.on_tray ?? []}
+                projectId={project.id}
+                canEdit={!!d.can_edit}
+                waiting
+                onAdd={() => setModal('shelf-add')}
+                onPlace={() => setModal('shelf-place')}
+              />
             </Card>
           )}
           </>
@@ -274,6 +278,8 @@ export function DevicePage() {
         {tab === 'power' && <DevicePowerPanel projectId={project.id} deviceId={d.id} typeKey={d.device_type.key} canEdit={!!d.can_edit} />}
         {tab === 'addresses' && <DeviceAddresses projectId={project.id} deviceId={d.id} />}
       </div>
+      {modal === 'shelf-add' && <DeviceForm projectId={project.id} placement={{ type: 'tray', tray_id: d.id }} onClose={() => setModal(null)} onSaved={dev.reload} />}
+      {modal === 'shelf-place' && <PlaceOnShelf projectId={project.id} shelfId={d.id} onClose={() => setModal(null)} onSaved={dev.reload} />}
       {modal === 'tags' && <DeviceTagsForm projectId={project.id} deviceId={d.id} current={d.tags.map((t) => t.id)} onClose={() => setModal(null)} onSaved={dev.reload} />}
       {modal === 'edit' && <DeviceEdit device={d} onClose={() => setModal(null)} onSaved={dev.reload} />}
       {modal === 'move' && <MoveDevice device={d} projectId={project.id} onClose={() => setModal(null)} onSaved={dev.reload} />}
