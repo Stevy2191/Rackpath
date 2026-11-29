@@ -83,6 +83,7 @@ export default function (test, { base, shots, allow }) {
     const freeCard = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Free addresses' }) });
     await freeCard.getByText('10.30.5.3 – 10.30.5.99').waitFor();
     await freeCard.getByText('10.30.5.100 – 10.30.5.199').waitFor();
+    assert.equal(await freeCard.getByRole('button', { name: 'Use 10.30.5.100' }).count(), 0, 'DHCP hands out the pool; no Use button there');
     await page.getByRole('button', { name: 'Use 10.30.5.3' }).click();
     assert.equal(await page.getByRole('dialog').getByLabel('Address', { exact: true }).inputValue(), '10.30.5.3');
     await page.keyboard.press('Escape');

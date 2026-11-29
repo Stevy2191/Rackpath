@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -10,6 +10,8 @@ import { NameAndCode } from './places/common';
 export function ProjectsPage() {
   const { me } = useAuth();
   const nav = useNavigate();
+  // Set when you were sent here from a project you can't see.
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const projects = useLoad(() => api.get<Project[]>('/api/projects'), []);
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState({ code: '', name: '', description: '' });
@@ -26,6 +28,11 @@ export function ProjectsPage() {
           )
         }
       />
+      {notice && (
+        <div className="notice mb" role="status">
+          {notice}
+        </div>
+      )}
       <ErrorBox error={projects.error} onRetry={projects.reload} />
       {projects.loading && !projects.data && <Spinner />}
       {projects.data?.length === 0 &&
