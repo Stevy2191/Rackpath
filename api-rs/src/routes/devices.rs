@@ -99,6 +99,8 @@ pub struct DeviceRow {
     /// Added by a scan or an integration, and since when it waits to be checked.
     pub found_by: Option<String>,
     pub new_since: Option<String>,
+    /// The switch port it's connected to (JSON), if any.
+    pub attached_to: Option<String>,
 }
 
 macro_rules! device_select {
@@ -117,7 +119,11 @@ macro_rules! device_select {
          (SELECT a.id FROM ip_addresses a WHERE a.device_id = d.id \
           ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip_id, \
          sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name, \
-         d.found_by, d.new_since \
+         d.found_by, d.new_since, \
+         (SELECT json_object('port_id', p.id, 'port', COALESCE(p.interface_name, p.code), 'device_id', sw.id, \
+                 'device_name', COALESCE(sw.name, sw.code)) \
+          FROM ports p JOIN devices sw ON sw.id = p.device_id WHERE p.attached_device_id = d.id \
+          ORDER BY p.id LIMIT 1) AS attached_to \
          FROM devices d JOIN device_types dt ON dt.id = d.device_type_id \
          JOIN search_entries s ON s.kind = 'device' AND s.ref_id = d.id \
          LEFT JOIN locations sl ON sl.id = s.location_id \
@@ -166,6 +172,11 @@ impl DeviceRow {
         v["rack_name"] = json!(self.rack_name);
         v["found_by"] = json!(self.found_by);
         v["new_since"] = json!(self.new_since);
+        v["attached_to"] = self
+            .attached_to
+            .as_deref()
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .unwrap_or(Value::Null);
         v
     }
 

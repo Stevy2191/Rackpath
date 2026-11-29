@@ -12,7 +12,7 @@ import { useDeviceTypes, useForm, useGoBack } from './common';
 import { LocationForm } from './Locations';
 import { AddRackButton } from './Quick';
 import { DeviceForm } from '../devices/DeviceForm';
-import { DeviceName, PlacementText, statusTone } from '../devices/Devices';
+import { DeviceName, PlacementText, SwitchPort, statusTone } from '../devices/Devices';
 import { Utilization, usageDetail } from '../ipam/Ipam';
 
 export function useSites(projectId: number) {
@@ -274,6 +274,9 @@ export function DeviceList({ filter, empty }: { filter: Record<string, number>; 
           { key: 'name', label: 'Name', render: (d) => <DeviceName d={d} />, sort: (d) => (d.name ?? d.code).toLowerCase() },
           { key: 'type', label: 'Type', render: (d) => d.device_type.label, sort: (d) => d.device_type.label },
           { key: 'ip', label: 'IP address', render: (d) => d.ip && <span className="mono">{d.ip}</span>, sort: (d) => ipSortKey(d.ip) },
+          ...(list.data.some((x) => x.attached_to)
+            ? [{ key: 'port', label: 'Switch port', render: (d: Device) => d.attached_to && <SwitchPort at={d.attached_to} projectId={project.id} />, sort: (d: Device) => (d.attached_to ? `${d.attached_to.device_name} ${d.attached_to.port.padStart(4, '0')}` : '~') }]
+            : []),
           { key: 'where', label: 'Rack or building', render: (d) => (d.placement.type === 'unplaced' ? <span className="muted">—</span> : <PlacementText d={d} projectId={project.id} />), sort: (d) => d.path },
           { key: 'status', label: 'Status', render: (d) => <Badge tone={statusTone(d.status)}>{d.status}</Badge>, sort: (d) => d.status },
         ]}

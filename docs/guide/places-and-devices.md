@@ -128,6 +128,11 @@ cabinet, wall-mount bracket, or other), its width and depth, and its
   then click it and use **Add on shelf** or **Bring one in**. What's
   on a shelf is drawn side by side inside it (three mini PCs share the 1U),
   and you drag them to match the order they stand in.
+- Devices with ports show them on their face, like the real front panel
+  (two rows, odd ports on top, once there are more than eight). Green ports
+  are cabled, blue ones have an end device plugged in. **Ports: VLAN**
+  colours them by VLAN instead. **Click a port** to see what's on it and to
+  plug in an end device (see [Cabling](cabling.md#end-devices-on-switch-ports)).
 - The **patching view** lists every port in the rack with both cables, its
   VLANs and where the chain ends (see [Cabling](cabling.md)).
 - The **power** tab sums the load per feed (see

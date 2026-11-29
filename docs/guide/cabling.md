@@ -54,6 +54,22 @@ chain is:
 
 You can give a whole chain one **colour** to match the cables in the rack.
 
+## End devices on switch ports
+
+Most things on a switch port aren't worth a cable record: a PC, a phone, a
+printer, an access point. Click the port on the rack's elevation and choose
+the device under **Plug in a device**; the list shows the devices at the
+rack's site. The port turns blue, and the device's page and the site's
+device list show **Switch port**: which switch and port it's on.
+
+If an [SNMP source](discovery.md) reads the switch's MAC table, the port's
+panel lists the devices **seen on this port**; click **Connect** to record
+one. Click **Disconnect** when it's unplugged. Each change is in the
+**Activity** log.
+
+An end device can be plugged into one switch port at a time. Cabled ports
+(through a patch panel) still work as before.
+
 ## The patching view
 
 Each rack has a **patching** tab listing every port in the rack with the
@@ -64,6 +80,8 @@ print before rearranging a rack.
 
 - Within the same floor, cables stay.
 - Moving to another floor removes cables to things that don't move with it.
-- Devices that aren't in a building (just at a site) can't be cabled.
+- Devices that aren't in a building (just at a site) can't be cabled, but
+  they can be plugged into a switch port as an end device.
+- Moving a device to another project unplugs it from switch ports.
 
 Every removed cable is listed in the change history (**Activity**).

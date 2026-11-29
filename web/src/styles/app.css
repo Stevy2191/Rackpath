@@ -468,3 +468,26 @@ details.more[open] > summary { margin-bottom: 0.5rem; }
 .card-add { display: flex; align-items: center; justify-content: center; gap: 0.4rem; border-style: dashed; background: transparent; color: var(--color-link); cursor: pointer; min-height: 7rem; font: inherit; }
 .card-add:hover { border-color: var(--color-link); }
 .subnet-card { display: grid; gap: 0.45rem; }
+
+/* ---------------------------------------------------------------- faceplates */
+
+.faceplate { margin-left: auto; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.faceplate-row { display: flex; gap: 2px; }
+.fp-port {
+  display: inline-block; width: 9px; height: 8px; padding: 0; border-radius: 1.5px; cursor: pointer;
+  border: 1px solid var(--color-border-strong); background: var(--color-bg-subtle);
+}
+.fp-port.fp-cage { width: 14px; }
+.fp-port.fp-cabled { background: var(--color-success); border-color: var(--color-success); }
+.fp-port.fp-device { background: var(--color-info); border-color: var(--color-info); }
+.fp-port.fp-by-vlan:not([style]) { background: var(--color-bg-subtle); border-color: var(--color-border-strong); }
+.fp-port:hover { outline: 1px solid var(--color-text); }
+.fp-port.selected { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.fp-key { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; font-size: 0.8rem; color: var(--color-text-muted); }
+.fp-key span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.fp-key .fp-port { cursor: default; }
+.fp-key .fp-port:hover { outline: none; }
+.faceplate.one-row { gap: 0; }
+.faceplate.one-row .faceplate-row { gap: 3px; }
+.faceplate.one-row .fp-port { width: 13px; height: 12px; }
+.faceplate.one-row .fp-port.fp-cage { width: 19px; }

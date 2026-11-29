@@ -6,7 +6,7 @@ import { ArrowDownToLine, MoveRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
-import { RACK_TYPE_LABEL, type Device, type Placement, type Rack, type RackType, type Room } from '../../types';
+import { RACK_TYPE_LABEL, type Device, type ListedPort, type Placement, type Rack, type RackType, type Room } from '../../types';
 import { Badge, Button, Card, ErrorBox, FormModal, Modal, PageHeader, SelectField, Spinner, Tabs, TextArea, TextField, message, useLoad, useToast } from '../../ui';
 import { DeviceForm, MoveDevice } from '../devices/DeviceForm';
 import { PortsPanel } from '../cabling/PortsPanel';
@@ -14,6 +14,7 @@ import { RackPowerPanel } from '../power/Power';
 import { Crumbs, DeleteModal, KeyValues, NameWithCode, num, useForm, useGoBack } from './common';
 import { MoveRack } from './Move';
 import { BomButton, ReportButton } from '../Exports';
+import { Faceplate, PortKey, PortPanel, type PortColour } from './Faceplate';
 import { PlaceInRack, PlaceOnShelf, saveShelfOrder, useUnplaced, type RoomChoice } from './Quick';
 
 export function RackForm({
@@ -116,6 +117,9 @@ export function RackPage() {
   const [params, setParams] = useSearchParams();
   const view = (['patching', 'power'] as const).find((v) => v === params.get('view')) ?? 'elevation';
   const [selected, setSelected] = useState<number | null>(null);
+  const ports = useLoad(() => api.get<{ ports: ListedPort[] }>(`/api/racks/${id}/ports`).then((x) => x.ports.filter((p) => p.medium !== 'power')), [id]);
+  const [portId, setPortId] = useState<number | null>(null);
+  const [colour, setColour] = useState<PortColour>('state');
   const [modal, setModal] = useState<
     { type: 'edit' | 'delete' | 'move' | 'move-rack' } | { type: 'add' | 'place' | 'choose'; u: number | null } | { type: 'shelf-add' | 'shelf-place'; shelf: Device } | null
   >(null);
@@ -129,6 +133,8 @@ export function RackPage() {
   const devices = r.devices ?? [];
   const sel = devices.find((d) => d.id === selected);
   const edit = !!r.can_edit;
+  const port = (ports.data ?? []).find((p) => p.id === portId);
+  const portDevice = port && devices.find((d) => d.id === port.device_id);
 
   const move = async (d: Device, u: number) => {
     const p = d.placement as RackSlot;
@@ -205,6 +211,13 @@ export function RackPage() {
               <button key={x} type="button" aria-pressed={face === x} onClick={() => setFace(x)}>{x === 'front' ? 'Front' : 'Rear'}</button>
             ))}
           </div>
+          {(ports.data ?? []).length > 0 && (
+            <div className="segmented" role="group" aria-label="Colour ports by" style={{ marginLeft: '0.5rem' }}>
+              {(['state', 'vlan'] as PortColour[]).map((x) => (
+                <button key={x} type="button" aria-pressed={colour === x} onClick={() => setColour(x)}>{x === 'state' ? 'Ports: cabled' : 'Ports: VLAN'}</button>
+              ))}
+            </div>
+          )}
           <div className="rack-frame-wrap">
             <ZeroU devices={zero('zero_u_left')} label="Left" onSelect={setSelected} selected={selected} />
             <Elevation
@@ -212,7 +225,17 @@ export function RackPage() {
               devices={devices}
               face={face}
               selected={selected}
-              onSelect={setSelected}
+              onSelect={(d) => {
+                setSelected(d);
+                setPortId(null);
+              }}
+              ports={ports.data ?? undefined}
+              selectedPort={portId}
+              portColour={colour}
+              onPickPort={(p) => {
+                setSelected(p.device_id);
+                setPortId(p.id);
+              }}
               onAdd={edit ? (u) => setModal({ type: waiting > 0 ? 'choose' : 'add', u }) : undefined}
               onMove={edit ? move : undefined}
               onShelfReorder={
@@ -228,7 +251,19 @@ export function RackPage() {
           </div>
         </div>
         <aside className="stack">
-          {sel ? (
+          {(ports.data ?? []).length > 0 && <PortKey colour={colour} ports={ports.data!} />}
+          {port && portDevice ? (
+            <PortPanel
+              key={port.id}
+              port={port}
+              device={portDevice}
+              projectId={project.id}
+              siteId={r.trail?.site?.id ?? null}
+              canEdit={edit}
+              onChanged={ports.reload}
+              onClose={() => setPortId(null)}
+            />
+          ) : sel ? (
             <Card title={<NameWithCode name={sel.name} code={sel.code} />}>
               <div className="stack">
                 <KeyValues
@@ -478,6 +513,10 @@ export function Elevation({
   onMove,
   findDevice,
   onShelfReorder,
+  ports,
+  selectedPort = null,
+  portColour = 'state',
+  onPickPort,
 }: {
   rack: Rack;
   devices: Device[];
@@ -490,6 +529,11 @@ export function Elevation({
   findDevice?: (id: string) => Device | undefined;
   /** Saves a new left-to-right order of the devices on a shelf. */
   onShelfReorder?: (shelf: Device, ordered: Device[]) => void;
+  /** Ports of the rack's devices, drawn on each device like its front panel. */
+  ports?: ListedPort[];
+  selectedPort?: number | null;
+  portColour?: PortColour;
+  onPickPort?: (p: ListedPort) => void;
 }) {
   const U = rack.u_height;
   const rows = U * 2;
@@ -551,10 +595,14 @@ export function Elevation({
             {mine && (() => {
               const kids = d.device_type.key === 'tray' ? onShelf(d) : [];
               if (kids.length === 0) {
+                // A device mounted facing the rear shows its front ports from the back.
+                const side = p.face === 'rear' ? (face === 'front' ? 'rear' : 'front') : face;
+                const mineP = (ports ?? []).filter((x) => x.device_id === d.id && x.face === side);
                 return (
                   <>
                     <strong className="rack-device-title">{d.name ?? d.code}</strong>
-                    {h >= 1 && <span className="rack-device-name">{d.name ? d.code : (d.model ?? d.device_type.label)}</span>}
+                    {h >= 1 && mineP.length === 0 && <span className="rack-device-name">{d.name ? d.code : (d.model ?? d.device_type.label)}</span>}
+                    {mineP.length > 0 && onPickPort && <Faceplate ports={mineP} selected={selectedPort} colour={portColour} onPick={onPickPort} />}
                   </>
                 );
               }

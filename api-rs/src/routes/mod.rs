@@ -223,6 +223,8 @@ pub fn router(state: AppState) -> Router {
                 .delete(ports::remove),
         )
         .route("/api/ports/{id}/trace", get(ports::trace))
+        .route("/api/ports/{id}/attached", put(ports::set_attached))
+        .route("/api/ports/{id}/seen", get(ports::seen_on_port))
         .route("/api/ports/{id}/chain-color", post(ports::chain_color))
         .route("/api/ports/{id}/vlans", put(ports::set_vlans))
         .route("/api/media", get(media::catalog))

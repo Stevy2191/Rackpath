@@ -1024,3 +1024,178 @@ async fn upgrades_a_phase_2_database() {
     let (_, t) = app.get(&c, &format!("/api/ports/{}/trace", ap[0])).await;
     assert_eq!(t["state"], "complete", "{t}");
 }
+
+#[tokio::test]
+async fn switch_ports_record_their_end_device() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let o = office(&app, &c).await;
+    // A laptop that isn't in any building: just at the site.
+    let laptop = device(
+        &app,
+        &c,
+        o.s.project,
+        json!({ "device_type": "laptop", "name": "Front desk laptop" }),
+    )
+    .await;
+    let port = o.sw_ports[14];
+
+    let (s, p) = app
+        .send(
+            &c,
+            reqwest::Method::PUT,
+            &format!("/api/ports/{port}/attached"),
+            json!({ "device_id": laptop }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        (
+            p["attached_device_id"].as_i64(),
+            p["attached_device_name"].as_str()
+        ),
+        (Some(laptop), Some("Front desk laptop"))
+    );
+    // The laptop knows which switch port it's on.
+    let (_, d) = app.get(&c, &format!("/api/devices/{laptop}")).await;
+    assert_eq!(d["attached_to"]["port_id"], port);
+    assert_eq!(d["attached_to"]["device_id"], o.sw);
+    // Listed with the rack's ports.
+    let (_, rp) = app.get(&c, &format!("/api/racks/{}/ports", o.s.rack)).await;
+    let listed = rp["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == port)
+        .unwrap()
+        .clone();
+    assert_eq!(listed["attached_device_id"], laptop);
+
+    // Not its own device, not another project's, not a power outlet.
+    let (s, _) = app
+        .send(
+            &c,
+            reqwest::Method::PUT,
+            &format!("/api/ports/{port}/attached"),
+            json!({ "device_id": o.sw }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let other = app.project(&c, "OTHER").await;
+    let foreign = device(&app, &c, other, json!({ "device_type": "laptop" })).await;
+    let (s, _) = app
+        .send(
+            &c,
+            reqwest::Method::PUT,
+            &format!("/api/ports/{port}/attached"),
+            json!({ "device_id": foreign }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // The switch saw a device on its port 3 (SNMP MAC table).
+    let (_, sw) = app
+        .patch(
+            &c,
+            &format!("/api/devices/{}", o.sw),
+            json!({ "name": "core-sw" }),
+        )
+        .await;
+    assert_eq!(sw["name"], "core-sw");
+    let printer = device(
+        &app,
+        &c,
+        o.s.project,
+        json!({ "device_type": "printer", "name": "Office printer" }),
+    )
+    .await;
+    let (s, a) = app
+        .post(
+            &c,
+            &format!("/api/projects/{}/addresses", o.s.project),
+            json!({ "address": "10.9.9.20", "device_id": printer }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
+    sqlx::query("UPDATE ip_addresses SET last_seen_port = 'core-sw 3', last_seen_at = '2026-01-01T00:00:00.000Z' WHERE address = '10.9.9.20'")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let (_, seen) = app
+        .get(&c, &format!("/api/ports/{}/seen", o.sw_ports[2]))
+        .await;
+    assert_eq!(seen["seen"].as_array().unwrap().len(), 1, "{seen}");
+    assert_eq!(seen["seen"][0]["device_id"], printer);
+    let (_, none) = app
+        .get(&c, &format!("/api/ports/{}/seen", o.sw_ports[3]))
+        .await;
+    assert!(
+        none["seen"].as_array().unwrap().is_empty(),
+        "only on its own port: {none}"
+    );
+
+    // Plugging the laptop into another port moves it there.
+    let (s, _) = app
+        .send(
+            &c,
+            reqwest::Method::PUT,
+            &format!("/api/ports/{}/attached", o.sw_ports[15]),
+            json!({ "device_id": laptop }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, old) = app.get(&c, &format!("/api/ports/{port}")).await;
+    assert_eq!(old["attached_device_id"], Value::Null);
+    let (_, d) = app.get(&c, &format!("/api/devices/{laptop}")).await;
+    assert_eq!(d["attached_to"]["port_id"], o.sw_ports[15]);
+    app.send(
+        &c,
+        reqwest::Method::PUT,
+        &format!("/api/ports/{}/attached", o.sw_ports[15]),
+        json!({ "device_id": null }),
+    )
+    .await;
+
+    // Disconnecting; deleting the laptop also clears it; both are audited.
+    let (s, p) = app
+        .send(
+            &c,
+            reqwest::Method::PUT,
+            &format!("/api/ports/{port}/attached"),
+            json!({ "device_id": null }),
+        )
+        .await;
+    assert_eq!(
+        (s, p["attached_device_id"].clone()),
+        (StatusCode::OK, Value::Null)
+    );
+    app.send(
+        &c,
+        reqwest::Method::PUT,
+        &format!("/api/ports/{port}/attached"),
+        json!({ "device_id": laptop }),
+    )
+    .await;
+    let (s, _) = app
+        .delete(&c, &format!("/api/devices/{laptop}"), json!({}))
+        .await;
+    assert!(s.is_success());
+    let (_, p) = app.get(&c, &format!("/api/ports/{port}")).await;
+    assert_eq!(p["attached_device_id"], Value::Null);
+    let (_, log) = app
+        .get(
+            &c,
+            &format!("/api/audit?resource_type=port&resource_id={port}"),
+        )
+        .await;
+    let actions: Vec<&str> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e["action"].as_str())
+        .collect();
+    assert!(
+        actions.contains(&"connect") && actions.contains(&"disconnect"),
+        "{actions:?}"
+    );
+}

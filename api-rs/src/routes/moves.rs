@@ -715,6 +715,15 @@ async fn across_projects(
     push_ids(&mut q, devices);
     report.diagram_boxes_unlinked = q.build().execute(&mut *tx).await?.rows_affected() as i64;
 
+    // End devices recorded on ports don't cross projects.
+    let mut q = QueryBuilder::<Sqlite>::new(
+        "UPDATE ports SET attached_device_id = NULL WHERE device_id IN (",
+    );
+    push_ids(&mut q, devices);
+    q.push(" OR attached_device_id IN (");
+    push_ids(&mut q, devices);
+    q.build().execute(&mut *tx).await?;
+
     // Integrations belong to the old project.
     let mut q = QueryBuilder::<Sqlite>::new(
         "UPDATE devices SET source_integration_id = NULL, external_id = NULL, site_id = NULL, project_id = ",
