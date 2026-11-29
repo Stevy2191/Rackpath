@@ -10,8 +10,9 @@ an admin turns them on**:
   router's ARP table), and which switch port each MAC is on (the switch's
   MAC address table).
 
-What discovery finds **never becomes documentation by itself.** It goes to a
-review list where someone documents or ignores each host.
+What answers at an address nobody has documented is **added as a device**,
+with its address, in the site whose IP block holds it, and marked **New**
+until someone checks it. Documented addresses only get "last seen" facts.
 
 ## Ping sweeps
 
@@ -103,21 +104,35 @@ field empty when editing to keep the stored one.
 - Works out each MAC's **switch port**. A port carrying more than 16 MACs is
   treated as an uplink, not where a device is plugged in.
 
-## Reviewing what was found
+## New devices
 
-**IP addresses** → **Discovered** lists live hosts at addresses nobody has
-documented (each prefix's Discovery card lists its own). For each you see
-the address, DNS name, MAC, switch port, how it was seen (ping, SNMP) and
-when. If its MAC is already documented at another address, that's shown too:
-it may have moved.
+Each host a scan or an SNMP read finds at an undocumented address becomes a
+device:
 
-- **Document** creates the address with its MAC and DNS name (you can add a
-  description) and takes it off the list. Link it to a device afterwards.
-- **Ignore** hides it for good (guest phones, a test laptop). **Show
-  ignored** → **Restore** brings it back.
-- Hosts waiting for review that aren't seen for 30 days are forgotten.
+- named from its DNS name (`living-room-tv`), or `Found at 10.1.20.57`
+  when it has none, with the type *Miscellaneous*;
+- in the site whose **IP block** holds the address (or the project's only
+  site), not in any rack;
+- with its address documented on it, including the MAC and the switch port
+  SNMP saw it on.
 
-Editors can document and ignore; only admins scan.
+It shows a **New** badge everywhere, and the Overview says how many are
+new. **Devices** → *Show: New* lists them, and so does **IP addresses** →
+**Found by scans**. For each:
+
+- **Looks right** marks it as checked. Rename it and set its type with
+  **Edit** whenever you like.
+- **Not a device** removes it with its address, and ignores that address:
+  later scans leave it alone. **Show ignored** → **Restore** under *Found
+  by scans* lets it be added again.
+
+Devices an integration (UniFi, Zabbix) brings in are marked New the same
+way, and also go to the site whose block holds their address.
+
+Hosts found by an older version, before scans added devices, wait under
+**Found, not added yet** until the next scan adds them.
+
+Editors can check and dismiss new devices; only admins scan.
 
 ## What discovery changes elsewhere
 
@@ -138,6 +153,7 @@ Editors can document and ignore; only admins scan.
 - One ping per address, 32 at a time, at most hourly on a schedule.
 - SNMP read-only; v3 with encryption by default; v1 and MD5/DES not offered.
 - Credentials encrypted with `RACKPATH_ENCRYPTION_KEY`, write-only.
-- Every scan, poll, settings change and review action is in the Activity log.
+- Every scan, poll, settings change, device it adds and review action is in
+  the Activity log.
 - The container gets no extra capabilities; see
   [Install](installation.md#network-discovery-and-the-container).

@@ -492,12 +492,20 @@ async fn devices(
                     Some(c) => unique_variant(&c, &taken),
                     None => next_free_code(&prefix, &taken),
                 };
+                // Its site: the one whose block holds its address (or the
+                // project's only site).
+                let first_ip = d.ips.iter().find_map(|ip| parse_addr(ip).ok());
+                let site_id = match first_ip {
+                    Some(a) => {
+                        crate::routes::sites::site_for_address(conn, t.project_id, a).await?
+                    }
+                    None => crate::routes::sites::only_site(conn, t.project_id).await?,
+                };
                 let id = sqlx::query(
                     "INSERT INTO devices (project_id, device_type_id, code, name, hostname, mac, manufacturer, model,
                      serial_number, firmware, external_url, source, external_id, source_integration_id, created_at, updated_at,
-                     site_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'integration', ?, ?, ?, ?,
-                             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(id) END FROM sites WHERE project_id = ?))",
+                     site_id, found_by, new_since)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'integration', ?, ?, ?, ?, ?, 'integration', ?)",
                 )
                 .bind(t.project_id)
                 .bind(type_id)
@@ -514,7 +522,8 @@ async fn devices(
                 .bind(t.integration_id)
                 .bind(now)
                 .bind(now)
-                .bind(t.project_id)
+                .bind(site_id)
+                .bind(now)
                 .execute(&mut *conn)
                 .await?
                 .last_insert_rowid();

@@ -2,12 +2,13 @@
 // read-only SNMP devices, and the review list of what they found. Nothing
 // found becomes documentation until someone documents it.
 import { useEffect, useState } from 'react';
+import { useGoBack } from '../places/common';
 import { Link } from 'react-router-dom';
 import { Check, EyeOff, Pencil, Play, Plus, Radar, RotateCcw, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
-import type { DiscoveredHost, DiscoveryRun, PrefixDiscovery, SnmpSource } from '../../types';
+import type { Device, DiscoveredHost, DiscoveryRun, PrefixDiscovery, SnmpSource } from '../../types';
 import { Badge, Button, Card, Checkbox, Empty, ErrorBox, FormModal, SelectField, Spinner, Table, TextField, Warnings, fmtTime, message, useLoad, useToast } from '../../ui';
 
 export const SCHEDULES = [
@@ -94,8 +95,8 @@ export function DiscoveryCard({ prefixId, onChanged }: { prefixId: number; onCha
         <p className="small muted">This prefix can't be scanned: {x.not_scannable_reason}</p>
       ) : !x.scan_enabled ? (
         <p className="small muted">
-          Scanning is off. When an admin turns it on, Rackpath pings each address here once (gently, 32 at a time) and lists the hosts that answer for review. Nothing is
-          added to the documentation by itself.
+          Scanning is off. When an admin turns it on, Rackpath pings each address here once (gently, 32 at a time). Hosts nobody has documented are added as
+          devices, in the site whose IP block holds them, marked New for you to check.
         </p>
       ) : (
         <p className="small">
@@ -146,6 +147,104 @@ function ScanSettingsForm({ prefixId, current, onClose, onSaved }: { prefixId: n
   );
 }
 
+// ---------------------------------------------------------------- new devices
+
+/** Marks a found device as checked, or dismisses it ("Not a device"). */
+export async function reviewFound(d: Device, how: 'checked' | 'not-a-device'): Promise<void> {
+  await api.post(`/api/devices/${d.id}/${how}`, {});
+}
+
+/** Devices scans and integrations added that nobody has checked yet. */
+export function NewDevices() {
+  const { project, canWrite } = useProject();
+  const toast = useToast();
+  const list = useLoad(
+    () => api.get<{ devices: Device[] }>(`/api/projects/${project.id}/devices?new=true&limit=1000`).then((r) => r.devices),
+    [project.id],
+  );
+  const act = async (d: Device, how: 'checked' | 'not-a-device') => {
+    try {
+      await reviewFound(d, how);
+      toast.ok(how === 'checked' ? `${d.name ?? d.code} checked` : `Removed ${d.name ?? d.code}; its address won't be added again`);
+      list.reload();
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />;
+  if (!list.data) return <Spinner />;
+  return (
+    <div className="stack mb">
+      <h3 className="u-label">New devices ({list.data.length})</h3>
+      {list.data.length === 0 ? (
+        <p className="small muted">Nothing new. Devices that scans or integrations add show up here until you check them.</p>
+      ) : (
+        <Table
+          rows={list.data}
+          rowKey={(d) => d.id}
+          columns={[
+            { key: 'name', label: 'Name', render: (d) => <Link to={link.device(project.id, d.id)}>{d.name ?? d.code}</Link>, sort: (d) => d.name ?? d.code },
+            { key: 'ip', label: 'IP address', render: (d) => d.ip && <span className="mono">{d.ip}</span>, sort: (d) => d.ip ?? '' },
+            { key: 'mac', label: 'MAC', render: (d) => d.mac && <span className="mono">{d.mac}</span> },
+            { key: 'site', label: 'Site', render: (d) => d.site?.name ?? <span className="muted">No site</span> },
+            { key: 'by', label: 'Added by', render: (d) => (d.found_by === 'scan' ? 'A scan' : d.source === 'integration' ? 'An integration' : '—') },
+            { key: 'when', label: 'Added', render: (d) => fmtTime(d.new_since), sort: (d) => d.new_since ?? '' },
+            ...(canWrite
+              ? [
+                  {
+                    key: 'act',
+                    label: '',
+                    render: (d: Device) => (
+                      <span className="row">
+                        <Button variant="ghost" icon={<Check size={14} />} aria-label={`${d.name ?? d.code} looks right`} onClick={() => act(d, 'checked')}>Looks right</Button>
+                        {d.found_by === 'scan' && (
+                          <Button variant="ghost" icon={<EyeOff size={14} />} aria-label={`${d.name ?? d.code} is not a device`} onClick={() => act(d, 'not-a-device')}>Not a device</Button>
+                        )}
+                      </span>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+/** On a found device's page: where it came from, and Looks right / Not a device. */
+export function NewDeviceNotice({ device, onChanged }: { device: Device; onChanged: () => void }) {
+  const toast = useToast();
+  const { project } = useProject();
+  const goBack = useGoBack();
+  if (!device.new_since || !device.can_edit) return null;
+  const act = async (how: 'checked' | 'not-a-device') => {
+    try {
+      await reviewFound(device, how);
+      if (how === 'checked') {
+        toast.ok('Checked');
+        onChanged();
+      } else {
+        toast.ok(`Removed ${device.name ?? device.code}; its address won't be added again`);
+        goBack(link.devices(project.id));
+      }
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+  return (
+    <div className="notice row mb" role="status">
+      <Radar size={16} />
+      <span>
+        <strong>New:</strong> added by {device.found_by === 'scan' ? 'a scan' : 'an integration'} {fmtTime(device.new_since)}. Rename it and set its type if you like.
+      </span>
+      <span className="grow" />
+      <Button variant="primary" icon={<Check size={14} />} onClick={() => act('checked')}>Looks right</Button>
+      {device.found_by === 'scan' && <Button icon={<EyeOff size={14} />} onClick={() => act('not-a-device')}>Not a device</Button>}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- review list
 
 /** Found hosts nobody has documented: document or ignore each. */
@@ -180,7 +279,7 @@ export function DiscoveredList({ prefixId, version = 0, onChanged, compact }: { 
   return (
     <div className="stack">
       <div className="row">
-        <h3 className="u-label">{state === 'new' ? 'Found, not documented' : 'Ignored'}</h3>
+        <h3 className="u-label">{state === 'new' ? 'Found, not added yet' : 'Ignored addresses'}</h3>
         <span className="grow" />
         <Button variant="ghost" onClick={() => setState(state === 'new' ? 'ignored' : 'new')}>
           {state === 'new' ? 'Show ignored' : 'Show found'}
@@ -191,7 +290,7 @@ export function DiscoveredList({ prefixId, version = 0, onChanged, compact }: { 
           <p className="small muted">{state === 'new' ? 'Nothing waiting for review.' : 'Nothing ignored.'}</p>
         ) : (
           <Empty title={state === 'new' ? 'Nothing waiting for review' : 'Nothing ignored'}>
-            {state === 'new' ? 'Hosts that answer a scan or show up in an SNMP device’s tables, at addresses nobody has documented, are listed here.' : null}
+            {state === 'new' ? 'Scans add what they find as devices now (see New devices above). Hosts found before that wait here.' : 'Addresses you marked "Not a device" or ignored: scans leave them alone.'}
           </Empty>
         )
       ) : (

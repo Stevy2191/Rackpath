@@ -201,7 +201,9 @@ export function DeviceForm({
 }
 
 export function DeviceEdit({ device, onClose, onSaved }: { device: Device; onClose: () => void; onSaved: () => void }) {
+  const types = useDeviceTypes(device.project_id);
   const f = useForm({
+    device_type_id: String(device.device_type.id),
     code: device.code,
     name: device.name ?? '',
     status: device.status,
@@ -221,13 +223,14 @@ export function DeviceEdit({ device, onClose, onSaved }: { device: Device; onClo
   });
   return (
     <FormModal
-      title={`Edit ${device.code}`}
+      title={`Edit ${device.name ?? device.code}`}
       wide
       onClose={onClose}
       onSubmit={async () => {
         const v = f.values;
         await api.patch(`/api/devices/${device.id}`, {
           ...v,
+          device_type_id: Number(v.device_type_id),
           u_height: num(v.u_height) ?? undefined,
           mac: v.mac || null,
           purchase_date: v.purchase_date || null,
@@ -238,9 +241,14 @@ export function DeviceEdit({ device, onClose, onSaved }: { device: Device; onClo
       }}
     >
       <div className="grid-3">
-        <TextField label="Code" required maxLength={16} {...f.bind('code')} />
         <TextField label="Name" {...f.bind('name')} />
+        <SelectField
+          label="Type"
+          {...f.bind('device_type_id')}
+          options={(types.data ? sortTypes(types.data) : [device.device_type]).map((t) => ({ value: String(t.id), label: t.label }))}
+        />
         <SelectField label="Status" {...f.bind('status')} options={statusOptions} />
+        <TextField label="Code (for labels)" required maxLength={16} {...f.bind('code')} />
         <TextField label="Manufacturer" {...f.bind('manufacturer')} />
         <TextField label="Model" {...f.bind('model')} />
         <TextField label="Height (U)" type="number" min={0.5} step={0.5} {...f.bind('u_height')} />

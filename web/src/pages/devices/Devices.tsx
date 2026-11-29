@@ -16,12 +16,23 @@ import { ipSortKey, useSites } from '../places/Sites';
 import { DeviceEdit, DeviceForm, MoveDevice, STATUSES } from './DeviceForm';
 import { ShelfPanel } from '../places/Rack';
 import { PlaceDevice, PlaceOnShelf } from '../places/Quick';
+import { NewDeviceNotice } from '../ipam/Discovery';
 
 export const statusTone = (s: Device['status']) => (s === 'active' ? 'ok' : s === 'faulty' ? 'danger' : s === 'planned' ? 'info' : s === 'spare' ? 'accent' : 'neutral');
 
 /** A device's name with its code in small print. */
 export function DeviceName({ d }: { d: Device }) {
-  return <NameWithCode name={d.name} code={d.code} />;
+  return (
+    <>
+      <NameWithCode name={d.name} code={d.code} />
+      {d.new_since && (
+        <>
+          {' '}
+          <Badge tone="warn">New</Badge>
+        </>
+      )}
+    </>
+  );
 }
 
 /** Where a device is, as a link. */
@@ -64,6 +75,7 @@ export function DevicesPage() {
     device_type: params.get('type') ?? undefined,
     status: params.get('status') ?? undefined,
     site_id: params.get('site') ?? undefined,
+    new: params.get('new') === '1' ? true : undefined,
     tag: params.get('tag') ?? undefined,
   };
   const key = JSON.stringify(filters);
@@ -132,6 +144,15 @@ export function DevicesPage() {
             options={[{ value: '', label: 'Any tag' }, ...(tags.data ?? []).map((t) => ({ value: t.name, label: t.name }))]}
           />
         )}
+        <SelectField
+          label="Show"
+          value={params.get('new') === '1' ? 'new' : ''}
+          onChange={(e) => setParam('new', e.target.value === 'new' ? '1' : '')}
+          options={[
+            { value: '', label: 'All devices' },
+            { value: 'new', label: 'New (added by scans or integrations)' },
+          ]}
+        />
         {(sites.data?.length ?? 0) > 1 && (
           <SelectField
             label="Site"
@@ -245,6 +266,7 @@ export function DevicePage() {
           </>
         }
       />
+      <NewDeviceNotice device={d} onChanged={dev.reload} />
       {p.type === 'unplaced' && !d.site && d.can_edit && (
         <div className="notice row mb" role="status">
           <ArrowDownToLine size={16} />

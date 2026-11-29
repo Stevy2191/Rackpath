@@ -100,7 +100,7 @@ async fn hosts(app: &TestApp, c: &Client, project: i64, state: &str) -> Vec<Valu
 }
 
 #[tokio::test]
-async fn ping_sweeps_list_new_hosts_for_review() {
+async fn ping_sweeps_add_new_hosts_as_devices() {
     let net = Arc::new(FakeNetwork {
         up: vec![
             ip("192.168.50.10"),
@@ -125,6 +125,22 @@ async fn ping_sweeps_list_new_hosts_for_review() {
         &c,
         &format!("/api/projects/{p}/addresses"),
         json!({ "address": "192.168.50.10" }),
+    )
+    .await;
+
+    // Two sites: found devices go to the one whose block holds them.
+    let lab = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/sites"),
+        json!({ "name": "Lab", "ip_block": "192.168.0.0/16" }),
+    )
+    .await;
+    post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/sites"),
+        json!({ "name": "Office", "ip_block": "10.0.0.0/8" }),
     )
     .await;
 
@@ -173,47 +189,84 @@ async fn ping_sweeps_list_new_hosts_for_review() {
             .await
             .unwrap();
     assert!(seen.is_some());
+    // What was new became devices, each with its address, marked new.
     let documented: i64 = sqlx::query_scalar("SELECT count(*) FROM ip_addresses")
         .fetch_one(&app.pool)
         .await
         .unwrap();
-    assert_eq!(documented, 1, "nothing is documented automatically");
+    assert_eq!(documented, 3, "the two new hosts are documented on devices");
+    let (_, new) = app
+        .get(&c, &format!("/api/projects/{p}/devices?new=true"))
+        .await;
+    let mut new = new["devices"].as_array().unwrap().clone();
+    new.sort_by_key(|d| d["ip"].as_str().unwrap_or_default().to_string());
+    assert_eq!(new.len(), 2, "{new:?}");
+    assert_eq!(new[0]["name"], "host-20", "named from its DNS name");
+    assert_eq!(new[0]["ip"], "192.168.50.20");
+    assert_eq!(new[0]["found_by"], "scan");
+    assert_eq!(
+        new[0]["site"]["id"], lab["id"],
+        "in the site whose block holds it"
+    );
+    assert!(new[0]["new_since"].is_string());
+    assert!(
+        hosts(&app, &c, p, "new").await.is_empty(),
+        "nothing waits for review"
+    );
 
-    let found = hosts(&app, &c, p, "new").await;
-    assert_eq!(found.len(), 2);
-    assert_eq!(found[0]["address"], "192.168.50.20");
-    assert_eq!(found[0]["dns_name"], "host-20.lan");
-    assert_eq!(found[0]["prefix"], "192.168.50.0/24");
-    assert_eq!(found[0]["seen_by_ping"], true);
-
-    // Document one, ignore the other.
-    let id20 = found[0]["id"].as_i64().unwrap();
-    let id30 = found[1]["id"].as_i64().unwrap();
-    let a = post_ok(
-        &app,
-        &c,
-        &format!("/api/discovered/{id20}/document"),
-        json!({ "description": "Printer" }),
-    )
-    .await;
-    assert_eq!(a["address"], "192.168.50.20");
-    assert_eq!(a["dns_name"], "host-20.lan");
-    assert_eq!(a["description"], "Printer");
+    // One looks right; the other isn't a device: it goes, and its address is ignored.
+    let (id20, id30) = (
+        new[0]["id"].as_i64().unwrap(),
+        new[1]["id"].as_i64().unwrap(),
+    );
+    let checked = app
+        .post(&c, &format!("/api/devices/{id20}/checked"), json!({}))
+        .await
+        .1;
+    assert_eq!(checked["new_since"], Value::Null);
+    let (s, _) = app
+        .post(&c, &format!("/api/devices/{id30}/not-a-device"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(hosts(&app, &c, p, "ignored").await.len(), 1);
+    let (s, _) = app
+        .post(&c, &format!("/api/devices/{id20}/not-a-device"), json!({}))
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::NO_CONTENT,
+        "a found device can still be dismissed after checking"
+    );
+    // Put host-20 back for the rest of the test.
     let (s, _) = app
         .post(
             &c,
-            &format!("/api/discovered/{id30}/ignore"),
-            json!({ "ignored": true }),
+            &format!(
+                "/api/discovered/{}/ignore",
+                hosts(&app, &c, p, "ignored")
+                    .await
+                    .iter()
+                    .find(|h| h["address"] == "192.168.50.20")
+                    .unwrap()["id"]
+            ),
+            json!({ "ignored": false }),
         )
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
-    assert!(hosts(&app, &c, p, "new").await.is_empty());
-    assert_eq!(hosts(&app, &c, p, "ignored").await.len(), 1);
 
-    // A second scan finds nothing new, and the ignored host stays ignored.
+    // A second scan adds host-20 again (no longer ignored) but not the dismissed one.
     let run = scan(&app, &c, prefix).await;
-    assert_eq!(run["new_hosts"], 0, "{run}");
-    assert!(hosts(&app, &c, p, "new").await.is_empty());
+    assert_eq!(run["new_hosts"], 1, "{run}");
+    let (_, new) = app
+        .get(&c, &format!("/api/projects/{p}/devices?new=true"))
+        .await;
+    assert_eq!(new["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(new["devices"][0]["ip"], "192.168.50.20");
+    assert_eq!(
+        hosts(&app, &c, p, "ignored").await.len(),
+        1,
+        "the dismissed address stays ignored"
+    );
 
     // Every scan is in the audit log.
     let (_, log) = app
@@ -291,22 +344,29 @@ async fn only_admins_scan_and_editors_review() {
     assert_eq!(s, StatusCode::FORBIDDEN);
     scan(&app, &c, prefix).await;
 
-    let found = hosts(&app, &reader, p, "new").await;
-    assert_eq!(found.len(), 1);
-    let id = found[0]["id"].as_i64().unwrap();
+    // The scan added a device; readers can't review it, editors can.
+    let (_, new) = app
+        .get(&reader, &format!("/api/projects/{p}/devices?new=true"))
+        .await;
+    assert_eq!(new["devices"].as_array().unwrap().len(), 1);
+    let id = new["devices"][0]["id"].as_i64().unwrap();
+    let (s, _) = app
+        .post(&reader, &format!("/api/devices/{id}/checked"), json!({}))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, _) = app
         .post(
             &reader,
-            &format!("/api/discovered/{id}/ignore"),
-            json!({ "ignored": true }),
+            &format!("/api/devices/{id}/not-a-device"),
+            json!({}),
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, _) = app
         .post(
             &editor,
-            &format!("/api/discovered/{id}/ignore"),
-            json!({ "ignored": true }),
+            &format!("/api/devices/{id}/not-a-device"),
+            json!({}),
         )
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
@@ -325,7 +385,7 @@ async fn only_admins_scan_and_editors_review() {
 }
 
 #[tokio::test]
-async fn snmp_sources_keep_credentials_secret_and_feed_the_review_list() {
+async fn snmp_sources_keep_credentials_secret_and_add_new_hosts() {
     let net = Arc::new(FakeNetwork {
         tables: SnmpTables {
             sys_name: Some("core-sw".into()),
@@ -469,7 +529,7 @@ async fn snmp_sources_keep_credentials_secret_and_feed_the_review_list() {
     );
     assert!(hosts(&app, &c, p, "all").await.is_empty());
 
-    // A poll fills the review list.
+    // A poll adds what's new as a device, with its MAC and switch port.
     let (s, v) = app
         .post(&c, &format!("/api/snmp-sources/{id}/poll"), json!({}))
         .await;
@@ -477,12 +537,20 @@ async fn snmp_sources_keep_credentials_secret_and_feed_the_review_list() {
     let run = finished(&app, &c, v["run_id"].as_i64().unwrap()).await;
     assert_eq!(run["status"], "success", "{run}");
     assert_eq!(run["new_hosts"], 1);
-    let found = hosts(&app, &c, p, "new").await;
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0]["address"], "192.168.60.40");
-    assert_eq!(found[0]["mac"], "00:11:22:33:44:55");
-    assert_eq!(found[0]["switch_port"], "core-sw Gi1/0/4");
-    assert_eq!(found[0]["seen_by_snmp"], true);
+    let (_, new) = app
+        .get(&c, &format!("/api/projects/{p}/devices?new=true"))
+        .await;
+    let new = new["devices"].as_array().unwrap();
+    assert_eq!(new.len(), 1, "{new:?}");
+    assert_eq!(new[0]["ip"], "192.168.60.40");
+    assert_eq!(new[0]["mac"], "00:11:22:33:44:55");
+    let seen_port: Option<String> = sqlx::query_scalar(
+        "SELECT last_seen_port FROM ip_addresses WHERE address = '192.168.60.40'",
+    )
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    assert_eq!(seen_port.as_deref(), Some("core-sw Gi1/0/4"));
     let port: Option<String> = sqlx::query_scalar(
         "SELECT last_seen_port FROM ip_addresses WHERE address = '192.168.60.9'",
     )

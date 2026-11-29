@@ -466,6 +466,21 @@ async fn zabbix_hosts() {
     let c = app.owner().await;
     let p = app.project(&c, "ACME").await;
     let url = zabbix_mock().await;
+    // Each host goes to the site whose block holds its address.
+    let core = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/sites"),
+        json!({ "name": "Core", "ip_block": "10.0.0.0/24" }),
+    )
+    .await;
+    let apps = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/sites"),
+        json!({ "name": "Apps", "ip_block": "10.0.1.0/24" }),
+    )
+    .await;
     let i = post_ok(
         &app,
         &c,
@@ -486,6 +501,17 @@ async fn zabbix_hosts() {
         .unwrap()
         .clone();
     assert_eq!(sw["device_type"]["key"], "switch");
+    assert_eq!(sw["site"]["id"], core["id"], "{sw}");
+    assert_eq!(sw["found_by"], "integration");
+    assert!(sw["new_since"].is_string(), "listed as new until checked");
+    let app01 = devs["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "app01" || d["hostname"] == "app01")
+        .unwrap()
+        .clone();
+    assert_eq!(app01["site"]["id"], apps["id"], "{app01}");
     assert_eq!(sw["manufacturer"], "Cisco");
     // The code comes from the host's name in Zabbix.
     assert_eq!(sw["code"], "CORE-SWITCH-1");

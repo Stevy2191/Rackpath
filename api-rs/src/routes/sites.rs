@@ -128,6 +128,34 @@ pub async fn only_site(conn: &mut SqliteConnection, project_id: i64) -> AppResul
     .await?)
 }
 
+/// The site an address belongs to: the one whose IP block holds it, else
+/// the project's only site.
+pub async fn site_for_address(
+    conn: &mut SqliteConnection,
+    project_id: i64,
+    addr: crate::domain::ip::Addr,
+) -> AppResult<Option<i64>> {
+    let sites: Vec<(i64, Option<String>)> =
+        sqlx::query_as("SELECT id, ip_block FROM sites WHERE project_id = ?")
+            .bind(project_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (id, block) in &sites {
+        if block
+            .as_deref()
+            .and_then(|b| parse_cidr(b).ok())
+            .is_some_and(|b| b.contains(addr))
+        {
+            return Ok(Some(*id));
+        }
+    }
+    Ok(if sites.len() == 1 {
+        Some(sites[0].0)
+    } else {
+        None
+    })
+}
+
 /// Normalises an address block and checks it doesn't overlap another site's.
 async fn check_block(
     conn: &mut SqliteConnection,

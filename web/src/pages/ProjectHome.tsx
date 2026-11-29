@@ -19,7 +19,7 @@ export function ProjectHome() {
     () =>
       api
         .get<{ devices: Device[]; next_after_id: number | null }>(`/api/projects/${project.id}/devices${qs({ limit: 1000 })}`)
-        .then((r) => ({ count: r.devices.filter((d) => !d.site).length, more: r.next_after_id != null })),
+        .then((r) => ({ count: r.devices.filter((d) => !d.site).length, fresh: r.devices.filter((d) => d.new_since).length, more: r.next_after_id != null })),
     [project.id],
   );
   const [modal, setModal] = useState<'site' | 'device' | null>(null);
@@ -45,6 +45,15 @@ export function ProjectHome() {
       {sites.data && (
         <>
           {canWrite && <GetStarted hasSite={sites.data.length > 0} hasDevice={totals.devices > 0} onAddSite={() => setModal('site')} onAddDevice={() => setModal('device')} />}
+          {(noSite.data?.fresh ?? 0) > 0 && (
+            <div className="notice row mb" role="status">
+              <span>
+                <strong>{noSite.data!.fresh}{noSite.data!.more ? '+' : ''} new device(s)</strong> added by scans or integrations. Check them, rename them, or say they're not devices.
+              </span>
+              <span className="grow" />
+              <Link to={`${link.devices(project.id)}?new=1`}>See them</Link>
+            </div>
+          )}
           {(noSite.data?.count ?? 0) > 0 && (
             <div className="notice row mb" role="status">
               <span>

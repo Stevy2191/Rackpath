@@ -10,7 +10,7 @@ import { ADDRESS_KIND_LABEL } from '../../types';
 import { Badge, Button, Empty, ErrorBox, PageHeader, SelectField, Spinner, Table, Tabs, TextField, message, useLoad } from '../../ui';
 import { AddressForm, PrefixForm, SpaceForm, useSpaces, useVlans } from './Forms';
 import { CsvButton } from '../Exports';
-import { DiscoveredList, SnmpSources } from './Discovery';
+import { DiscoveredList, NewDevices, SnmpSources } from './Discovery';
 
 type Tab = 'prefixes' | 'addresses' | 'discovered' | 'snmp' | 'warnings' | 'spaces';
 
@@ -42,7 +42,7 @@ export function IpamPage() {
         tabs={[
           { id: 'prefixes', label: 'Prefixes' },
           { id: 'addresses', label: 'Addresses' },
-          { id: 'discovered', label: 'Discovered' },
+          { id: 'discovered', label: 'Found by scans' },
           { id: 'snmp', label: 'SNMP devices' },
           { id: 'warnings', label: 'Warnings' },
           { id: 'spaces', label: 'Spaces' },
@@ -53,7 +53,12 @@ export function IpamPage() {
       <div className="tab-panel">
         {tab === 'prefixes' && <PrefixTree />}
         {tab === 'addresses' && <AddressList />}
-        {tab === 'discovered' && <DiscoveredList />}
+        {tab === 'discovered' && (
+          <>
+            <NewDevices />
+            <DiscoveredList />
+          </>
+        )}
         {tab === 'snmp' && <SnmpSources />}
         {tab === 'warnings' && <WarningList />}
         {tab === 'spaces' && <SpaceList />}

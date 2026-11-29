@@ -219,6 +219,9 @@ export interface Device {
   ip: string | null;
   building_name?: string | null;
   rack_name?: string | null;
+  /** Added by a scan or an integration, and since when it waits to be checked. */
+  found_by?: 'scan' | 'integration' | null;
+  new_since?: string | null;
   u_height: number | null;
   depth: 'half' | 'full' | null;
   manufacturer: string | null;

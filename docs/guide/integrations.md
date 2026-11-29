@@ -44,8 +44,9 @@ them (never their secrets).
 What UniFi's records become:
 
 - devices are named and **coded from their UniFi names** (`LIVING-ROOM-AP`)
-  and belong to the project's site when it has just one (otherwise choose
-  each one's site); put them in racks yourself where you want;
+  go to the site whose IP block holds their address (or the project's only
+  site), marked **New** until you check them; put them in racks yourself
+  where you want;
 - each network becomes a **VLAN** and a **prefix** with its gateway, and its
   DHCP range becomes a **DHCP pool**;
 - a client with a fixed IP becomes a **DHCP reservation** if the IP is
