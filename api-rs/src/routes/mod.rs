@@ -204,6 +204,11 @@ pub fn router(state: AppState) -> Router {
                 .patch(devices::update)
                 .delete(devices::remove),
         )
+        .route("/api/devices/{id}/checked", post(devices::mark_checked))
+        .route(
+            "/api/devices/{id}/not-a-device",
+            post(devices::dismiss_found),
+        )
         // Ports and cabling
         .route(
             "/api/devices/{id}/ports",

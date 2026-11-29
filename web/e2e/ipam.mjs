@@ -166,7 +166,7 @@ export default function (test, { base, shots, allow }) {
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
 
-    await page.getByRole('tab', { name: 'Discovered' }).click();
+    await page.getByRole('tab', { name: 'Found by scans' }).click();
     await page.getByText('Nothing waiting for review').waitFor();
   });
 }

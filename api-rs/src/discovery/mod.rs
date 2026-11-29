@@ -18,7 +18,9 @@ use sqlx::SqliteConnection;
 use crate::audit::{self, Entry};
 use crate::domain::discovery::{access_ports, check_sweep, sweep_targets};
 use crate::domain::ip::{parse_cidr, Addr, Cidr};
+use crate::domain::naming::{code_from_name, next_free_code, unique_variant};
 use crate::error::{AppError, AppResult};
+use crate::hierarchy::{self, Subtree};
 use crate::middleware::RequestCtx;
 use crate::state::AppState;
 use crate::util::{now_ts, parse_ts, ts_in};
@@ -292,15 +294,29 @@ async fn record(
         if updated > 0 {
             continue;
         }
-        let existed: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM discovered_hosts WHERE space_id = ? AND addr_bin = ?",
+        let state_now: Option<String> = sqlx::query_scalar(
+            "SELECT state FROM discovered_hosts WHERE space_id = ? AND addr_bin = ?",
         )
         .bind(space_id)
         .bind(f.addr.bin())
         .fetch_optional(&mut *tx)
         .await?;
-        if existed.is_none() {
-            new_hosts += 1;
+        // Something new answered: it becomes a device (with its address) in
+        // the site whose block holds it, marked new for review. Addresses
+        // someone dismissed ("Not a device") stay ignored.
+        if state_now.as_deref() != Some("ignored") {
+            if add_found_device(&mut tx, who, project_id, space_id, f, &now).await? {
+                new_hosts += 1;
+                sqlx::query("DELETE FROM discovered_hosts WHERE space_id = ? AND addr_bin = ?")
+                    .bind(space_id)
+                    .bind(f.addr.bin())
+                    .execute(&mut *tx)
+                    .await?;
+                continue;
+            }
+            if state_now.is_none() {
+                new_hosts += 1;
+            }
         }
         sqlx::query(
             "INSERT INTO discovered_hosts (project_id, space_id, address, family, addr_bin, mac, dns_name, switch_port,
@@ -380,6 +396,96 @@ async fn record(
     .await?;
     tx.commit().await?;
     Ok(Outcome { found, new_hosts })
+}
+
+/// Adds a device for a live host nobody has documented: named from its DNS
+/// name (or its address), in the site whose block holds the address, with
+/// the address documented on it, marked new (`found_by` = scan). Returns
+/// false when the project has no type to give it.
+async fn add_found_device(
+    tx: &mut SqliteConnection,
+    who: &Starter,
+    project_id: i64,
+    space_id: i64,
+    f: &Finding,
+    now: &str,
+) -> AppResult<bool> {
+    let ty: Option<(i64, String)> =
+        sqlx::query_as("SELECT id, prefix FROM device_types WHERE project_id = ? AND key = 'misc'")
+            .bind(project_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((type_id, prefix)) = ty else {
+        return Ok(false);
+    };
+    let label = f
+        .dns_name
+        .as_deref()
+        .and_then(|d| d.split('.').next())
+        .filter(|d| !d.is_empty())
+        .map(str::to_string);
+    let name = label
+        .clone()
+        .unwrap_or_else(|| format!("Found at {}", f.addr));
+    let taken: Vec<String> = sqlx::query_scalar("SELECT code FROM devices WHERE parent_key = ?")
+        .bind(format!("u:{project_id}"))
+        .fetch_all(&mut *tx)
+        .await?;
+    let code = match label.as_deref().and_then(code_from_name) {
+        Some(c) => unique_variant(&c, &taken),
+        None => next_free_code(&prefix, &taken),
+    };
+    let site_id = crate::routes::sites::site_for_address(&mut *tx, project_id, f.addr).await?;
+    let device_id = sqlx::query(
+        "INSERT INTO devices (project_id, device_type_id, code, name, mac, site_id, found_by, new_since, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'scan', ?, ?, ?)",
+    )
+    .bind(project_id)
+    .bind(type_id)
+    .bind(&code)
+    .bind(&name)
+    .bind(&f.mac)
+    .bind(site_id)
+    .bind(now)
+    .bind(now)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    hierarchy::reindex(&mut *tx, Subtree::Device(device_id)).await?;
+    let addr_id = sqlx::query(
+        "INSERT INTO ip_addresses (project_id, space_id, address, family, addr_bin, device_id, mac, dns_name,
+         last_seen_at, last_seen_mac, last_seen_port, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(project_id)
+    .bind(space_id)
+    .bind(f.addr.to_string())
+    .bind(f.addr.family().number())
+    .bind(f.addr.bin())
+    .bind(device_id)
+    .bind(&f.mac)
+    .bind(&f.dns_name)
+    .bind(now)
+    .bind(&f.mac)
+    .bind(&f.port)
+    .bind(now)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    hierarchy::reindex(&mut *tx, Subtree::Address(addr_id)).await?;
+    audit::record(
+        &mut *tx,
+        &who.ctx,
+        who.actor.as_ref().map(|(i, n)| (*i, n.as_str())),
+        Entry::new("create", "device", Some(device_id))
+            .path(code.clone())
+            .project(Some(project_id))
+            .changes(json!({ "found_by": "scan", "name": name, "address": f.addr.to_string(), "site_id": site_id })),
+    )
+    .await?;
+    Ok(true)
 }
 
 // ---------------------------------------------------------------- ping sweeps

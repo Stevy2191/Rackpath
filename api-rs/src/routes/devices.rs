@@ -95,6 +95,9 @@ pub struct DeviceRow {
     /// Names of its building and rack, for display.
     pub building_name: Option<String>,
     pub rack_name: Option<String>,
+    /// Added by a scan or an integration, and since when it waits to be checked.
+    pub found_by: Option<String>,
+    pub new_since: Option<String>,
 }
 
 macro_rules! device_select {
@@ -110,7 +113,8 @@ macro_rules! device_select {
          COALESCE(sl.site_id, d.site_id) AS site_id, st.name AS site_name, \
          (SELECT a.address FROM ip_addresses a WHERE a.device_id = d.id \
           ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip, \
-         sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name \
+         sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name, \
+         d.found_by, d.new_since \
          FROM devices d JOIN device_types dt ON dt.id = d.device_type_id \
          JOIN search_entries s ON s.kind = 'device' AND s.ref_id = d.id \
          LEFT JOIN locations sl ON sl.id = s.location_id \
@@ -142,6 +146,7 @@ impl DeviceRow {
             "site": self.site_id.map(|id| json!({ "id": id, "name": self.site_name })),
             "ip": self.ip,
             "building_name": self.building_name, "rack_name": self.rack_name,
+            "found_by": self.found_by, "new_since": self.new_since,
             "u_height": self.u_height_half.map(|h| h as f64 / 2.0), "depth": self.depth,
             "manufacturer": self.manufacturer, "model": self.model, "serial_number": self.serial_number,
             "asset_tag": self.asset_tag, "purchase_date": self.purchase_date, "warranty_expiry": self.warranty_expiry,
@@ -226,6 +231,8 @@ pub struct ListFilters {
     site_id: Option<i64>,
     /// Devices with an address in this prefix.
     prefix_id: Option<i64>,
+    /// Only devices added by a scan or an integration and not checked yet.
+    new: Option<bool>,
     unplaced: Option<bool>,
     device_type: Option<String>,
     status: Option<String>,
@@ -273,6 +280,9 @@ pub async fn list(
     }
     if f.unplaced == Some(true) {
         q.push(" AND s.room_id IS NULL");
+    }
+    if f.new == Some(true) {
+        q.push(" AND d.new_since IS NOT NULL");
     }
     if let Some(v) = f.device_type {
         q.push(" AND dt.key = ").push_bind(v);
@@ -1235,6 +1245,131 @@ pub async fn remove(
         .await?;
     hierarchy::drop_subtree(&mut tx, Subtree::Device(id)).await?;
     audit_unplaced(&mut tx, &ctx, &current, placed.project_id, &moved).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------- found devices
+
+/// Marks a device a scan or an integration added as checked ("Looks right"):
+/// it's no longer listed as new.
+pub async fn mark_checked(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestCtx>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
+    require(&current, Action::Write, &placed.chain)?;
+    let was: Option<String> = sqlx::query_scalar("SELECT new_since FROM devices WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if was.is_some() {
+        sqlx::query("UPDATE devices SET new_since = NULL, updated_at = ? WHERE id = ?")
+            .bind(now_ts())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        audit::record(
+            &mut tx,
+            &ctx,
+            Some(current.actor_ref()),
+            Entry::new("update", "device", Some(id))
+                .path(placed.path.clone())
+                .project(Some(placed.project_id))
+                .changes(json!({ "new_since": [was, null] })),
+        )
+        .await?;
+    }
+    let device = load_device(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(Json(device.to_json()))
+}
+
+/// "Not a device": removes a device a scan added, with its addresses, and
+/// ignores those addresses so later scans don't add them again.
+pub async fn dismiss_found(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestCtx>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<StatusCode> {
+    let mut tx = state.pool.begin().await?;
+    let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
+    require(&current, Action::Write, &placed.chain)?;
+    let found_by: Option<String> = sqlx::query_scalar("SELECT found_by FROM devices WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if found_by.as_deref() != Some("scan") {
+        return Err(AppError::bad(
+            "Only devices a scan added can be dismissed; delete it instead",
+        ));
+    }
+    let cables = crate::cabling::count_for_device(&mut tx, id).await?;
+    if cables > 0 {
+        return Err(AppError::Conflict(
+            "It has cables now; delete it instead if it really isn't a device".into(),
+        ));
+    }
+    #[derive(FromRow)]
+    struct Addr {
+        id: i64,
+        space_id: i64,
+        address: String,
+        family: i64,
+        addr_bin: Vec<u8>,
+        mac: Option<String>,
+        dns_name: Option<String>,
+        last_seen_at: Option<String>,
+    }
+    let addrs: Vec<Addr> = sqlx::query_as(
+        "SELECT id, space_id, address, family, addr_bin, mac, dns_name, last_seen_at FROM ip_addresses WHERE device_id = ?",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now = now_ts();
+    for a in &addrs {
+        sqlx::query("DELETE FROM ip_addresses WHERE id = ?")
+            .bind(a.id)
+            .execute(&mut *tx)
+            .await?;
+        hierarchy::drop_subtree(&mut tx, Subtree::Address(a.id)).await?;
+        sqlx::query(
+            "INSERT INTO discovered_hosts (project_id, space_id, address, family, addr_bin, mac, dns_name, state,
+             first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ignored', ?, ?)
+             ON CONFLICT (space_id, addr_bin) DO UPDATE SET state = 'ignored'",
+        )
+        .bind(placed.project_id)
+        .bind(a.space_id)
+        .bind(&a.address)
+        .bind(a.family)
+        .bind(&a.addr_bin)
+        .bind(&a.mac)
+        .bind(&a.dns_name)
+        .bind(a.last_seen_at.as_deref().unwrap_or(&now))
+        .bind(a.last_seen_at.as_deref().unwrap_or(&now))
+        .execute(&mut *tx)
+        .await?;
+    }
+    audit::record(
+        &mut tx,
+        &ctx,
+        Some(current.actor_ref()),
+        Entry::new("delete", "device", Some(id))
+            .path(placed.path.clone())
+            .project(Some(placed.project_id))
+            .changes(json!({ "not_a_device": true, "addresses_ignored": addrs.iter().map(|a| &a.address).collect::<Vec<_>>() })),
+    )
+    .await?;
+    sqlx::query("DELETE FROM devices WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    hierarchy::drop_subtree(&mut tx, Subtree::Device(id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
