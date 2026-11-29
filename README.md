@@ -57,7 +57,7 @@ It's one small container (or one binary) with its data in one SQLite file.
 - 🗺️ **Diagrams** whose links can be backed by documented cables
 - 📄 **PDF reports** with a QR code on every section, **bills of materials**,
   and CSV exports
-- 🚚 **Moves** of devices, racks, floors and whole locations (also between
+- 🚚 **Moves** of devices, racks, floors and whole buildings (also between
   projects), previewed before they happen
 - 👥 **Users, roles and invitations**: reader, editor or admin of every project,
   one project, or part of one; two-factor sign-in; a full change history

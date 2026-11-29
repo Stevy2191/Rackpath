@@ -87,6 +87,14 @@ pub struct DeviceRow {
     pub path: String,
     pub location_id: Option<i64>,
     pub floor_id: Option<i64>,
+    /// The site it belongs to: its building's, or its own when it isn't in one.
+    pub site_id: Option<i64>,
+    pub site_name: Option<String>,
+    /// Its main IP address (primary first, then the lowest).
+    pub ip: Option<String>,
+    /// Names of its building and rack, for display.
+    pub building_name: Option<String>,
+    pub rack_name: Option<String>,
 }
 
 macro_rules! device_select {
@@ -98,9 +106,15 @@ macro_rules! device_select {
          d.status, d.hostname, d.mac, d.os, d.firmware, d.source, d.external_id, d.icon_color, d.text_color, d.notes, \
          d.template_id, d.template_version, d.source_integration_id, d.missing_from_source_at, d.external_url, \
          (SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'color', t.color)) FROM device_tags x \
-          JOIN tags t ON t.id = x.tag_id WHERE x.device_id = d.id) AS tags, d.created_at, d.updated_at, s.path, s.location_id, s.floor_id \
+          JOIN tags t ON t.id = x.tag_id WHERE x.device_id = d.id) AS tags, d.created_at, d.updated_at, s.path, s.location_id, s.floor_id, \
+         COALESCE(sl.site_id, d.site_id) AS site_id, st.name AS site_name, \
+         (SELECT a.address FROM ip_addresses a WHERE a.device_id = d.id \
+          ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip, \
+         sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name \
          FROM devices d JOIN device_types dt ON dt.id = d.device_type_id \
-         JOIN search_entries s ON s.kind = 'device' AND s.ref_id = d.id "
+         JOIN search_entries s ON s.kind = 'device' AND s.ref_id = d.id \
+         LEFT JOIN locations sl ON sl.id = s.location_id \
+         LEFT JOIN sites st ON st.id = COALESCE(sl.site_id, d.site_id) "
     };
 }
 
@@ -116,7 +130,7 @@ impl DeviceRow {
         } else if let Some(tray_id) = self.parent_device_id {
             json!({ "type": "tray", "tray_id": tray_id, "position": self.tray_position })
         } else {
-            json!({ "type": "unplaced" })
+            json!({ "type": "unplaced", "site_id": self.site_id })
         }
     }
 
@@ -125,6 +139,9 @@ impl DeviceRow {
             "id": self.id, "project_id": self.project_id, "code": self.code, "name": self.name, "path": self.path,
             "device_type": { "id": self.device_type_id, "key": self.type_key, "label": self.type_label, "prefix": self.type_prefix },
             "placement": self.placement(),
+            "site": self.site_id.map(|id| json!({ "id": id, "name": self.site_name })),
+            "ip": self.ip,
+            "building_name": self.building_name, "rack_name": self.rack_name,
             "u_height": self.u_height_half.map(|h| h as f64 / 2.0), "depth": self.depth,
             "manufacturer": self.manufacturer, "model": self.model, "serial_number": self.serial_number,
             "asset_tag": self.asset_tag, "purchase_date": self.purchase_date, "warranty_expiry": self.warranty_expiry,
@@ -145,6 +162,9 @@ impl DeviceRow {
         if let Some(o) = v.as_object_mut() {
             o.remove("updated_at");
             o.remove("created_at");
+            o.remove("ip");
+            o.remove("building_name");
+            o.remove("rack_name");
             o.remove("device_type");
             o.insert("device_type".into(), json!(self.type_key));
         }
@@ -203,6 +223,7 @@ pub struct ListFilters {
     floor_id: Option<i64>,
     room_id: Option<i64>,
     rack_id: Option<i64>,
+    site_id: Option<i64>,
     unplaced: Option<bool>,
     device_type: Option<String>,
     status: Option<String>,
@@ -234,6 +255,10 @@ pub async fn list(
     }
     if let Some(v) = f.rack_id {
         q.push(" AND s.rack_id = ").push_bind(v);
+    }
+    if let Some(v) = f.site_id {
+        q.push(" AND COALESCE(sl.site_id, d.site_id) = ")
+            .push_bind(v);
     }
     if f.unplaced == Some(true) {
         q.push(" AND s.room_id IS NULL");
@@ -300,6 +325,7 @@ pub async fn get_one(
         v["on_tray"] = json!(children.iter().map(DeviceRow::to_json).collect::<Vec<_>>());
     }
     v["power"] = json!(super::power::load_device_power(&mut conn, id).await?);
+    v["trail"] = super::sites::trail(&mut conn, "device", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }
@@ -327,7 +353,12 @@ pub enum PlacementIn {
         #[serde(default)]
         position: Option<i64>,
     },
-    Unplaced,
+    /// Not in any building: just at a site (omitted: the device keeps its
+    /// site, or a project with one site uses that one).
+    Unplaced {
+        #[serde(default)]
+        site_id: Option<i64>,
+    },
 }
 
 /// A validated destination.
@@ -343,6 +374,8 @@ struct Resolved {
     mount: Option<Mount>,
     tray_id: Option<i64>,
     tray_position: Option<i64>,
+    /// The site asked for (only for Unplaced).
+    site_id: Option<i64>,
 }
 
 async fn resolve(
@@ -362,6 +395,7 @@ async fn resolve(
         mount: None,
         tray_id: None,
         tray_position: None,
+        site_id: None,
     };
     let same_project = |pid: i64| -> AppResult<()> {
         if pid != project_id {
@@ -370,11 +404,18 @@ async fn resolve(
         Ok(())
     };
     match p {
-        PlacementIn::Unplaced => Ok(blank(
-            Target::Unplaced,
-            Chain::project(project_id),
-            format!("u:{project_id}"),
-        )),
+        PlacementIn::Unplaced { site_id } => {
+            if let Some(site) = site_id {
+                super::sites::check_site(conn, project_id, *site).await?;
+            }
+            let mut r = blank(
+                Target::Unplaced,
+                Chain::project(project_id),
+                format!("u:{project_id}"),
+            );
+            r.site_id = *site_id;
+            Ok(r)
+        }
         PlacementIn::Room {
             room_id,
             x,
@@ -746,7 +787,10 @@ pub async fn create_in(
             "The device type comes from the template; leave it out",
         ));
     }
-    let mut placement = body.placement.clone().unwrap_or(PlacementIn::Unplaced);
+    let mut placement = body
+        .placement
+        .clone()
+        .unwrap_or(PlacementIn::Unplaced { site_id: None });
     // Zero-U and half-width templates choose their mount unless given.
     if let (Some((_, p)), PlacementIn::Rack { mount, u, .. }) = (&template, &mut placement) {
         if mount.is_none() {
@@ -854,6 +898,11 @@ pub async fn create_in(
     .await?
     .last_insert_rowid();
     hierarchy::reindex(&mut *tx, Subtree::Device(id)).await?;
+    let fallback = match target.site_id {
+        Some(s) => Some(s),
+        None => super::sites::only_site(&mut *tx, project_id).await?,
+    };
+    sync_site(&mut *tx, id, fallback).await?;
     let mut ports_made = 0;
     if let Some((row, p)) = &template {
         sqlx::query("UPDATE devices SET template_id = ?, template_version = ? WHERE id = ?")
@@ -948,7 +997,7 @@ pub async fn update_in(
             tray_id,
             position: old.tray_position,
         },
-        _ => PlacementIn::Unplaced,
+        _ => PlacementIn::Unplaced { site_id: None },
     };
     let moving = body.placement.is_some();
     let placement = body.placement.clone().unwrap_or(current_placement);
@@ -1089,6 +1138,7 @@ pub async fn update_in(
     .execute(&mut *tx)
     .await?;
     hierarchy::reindex_device_tree(&mut *tx, id).await?;
+    sync_site(&mut *tx, id, target.site_id.or(old.site_id)).await?;
     let new = load_device(&mut *tx, id).await?;
     let mut changes = audit::diff(&old.audit_view(), &new.audit_view(), &[]);
     if !cables_removed.is_empty() {
@@ -1112,6 +1162,24 @@ pub async fn update_in(
     )
     .await?;
     Ok(new.to_json())
+}
+
+/// Records the device's site: its building's when it's in one, otherwise
+/// `fallback`.
+pub async fn sync_site(
+    conn: &mut SqliteConnection,
+    device_id: i64,
+    fallback: Option<i64>,
+) -> AppResult<()> {
+    sqlx::query(
+        "UPDATE devices SET site_id = COALESCE((SELECT l.site_id FROM search_entries se JOIN locations l ON l.id = se.location_id
+         WHERE se.kind = 'device' AND se.ref_id = devices.id), ?) WHERE id = ?",
+    )
+    .bind(fallback)
+    .bind(device_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -1220,7 +1288,7 @@ pub async fn next_code(
             tray_id,
             position: None,
         },
-        (None, None, None) => PlacementIn::Unplaced,
+        (None, None, None) => PlacementIn::Unplaced { site_id: None },
         _ => {
             return Err(AppError::bad(
                 "Give at most one of room_id, rack_id and tray_id",

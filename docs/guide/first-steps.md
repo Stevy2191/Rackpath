@@ -40,14 +40,16 @@ neighbours, and a **path** built from the codes:
 
 ```
 ACME / HQ / 2 / MDF / RK01 / SW01 / 24
-project  location  floor  room  rack  device  port
+project  building  floor  room  rack  device  port
 ```
 
 - Codes are 1–16 characters. Forms ask for the **name** first and fill in
-  the code for you: from the name for projects and locations ("Living room"
-  → `LIVING-ROOM`), and the next free one for racks and devices (`RK01`,
-  `SW01`, `SW02`…). Change any of them if you like.
-- On a one-floor location, the automatic floor `0` and room `DEFAULT` are
+  the code for you: from the name for projects, sites and buildings
+  ("Living room" → `LIVING-ROOM`), and the next free one for racks and
+  devices (`RK01`, `SW01`, `SW02`…). Change any of them if you like.
+- Pages and lists lead with **names**; codes are shown in small print, for
+  labels, reports and CSV files.
+- On a one-floor building, the automatic floor `0` and room `DEFAULT` are
   left out of what you see: `HOUSE / RK01`, not `HOUSE / 0 / DEFAULT / RK01`.
 - Devices brought in by an integration get a code made from their name
   (`LIVING-ROOM-AP`), which you can change.
@@ -63,6 +65,6 @@ across every project you can see.
 
 ## What next
 
-- Draw your sites: [Places, racks and devices](places-and-devices.md).
+- Add your sites and their devices: [Sites, racks and devices](places-and-devices.md).
 - Or pull in what you already have: [Integrations](integrations.md).
 - Invite your team: [Users and permissions](users-and-permissions.md).

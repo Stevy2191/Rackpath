@@ -44,7 +44,8 @@ them (never their secrets).
 What UniFi's records become:
 
 - devices are named and **coded from their UniFi names** (`LIVING-ROOM-AP`)
-  and land in **Unplaced**; put them in racks or rooms yourself;
+  and belong to the project's site when it has just one (otherwise choose
+  each one's site); put them in racks yourself where you want;
 - each network becomes a **VLAN** and a **prefix** with its gateway, and its
   DHCP range becomes a **DHCP pool**;
 - a client with a fixed IP becomes a **DHCP reservation** if the IP is
@@ -61,7 +62,7 @@ What UniFi's records become:
    work.
 3. **Test connection**, **Preview**, then **Sync now**.
 
-Hosts become devices (in Unplaced) with their interface IPs and inventory
+Hosts become devices (not in a rack) with their interface IPs and inventory
 fields, plus an **Open in Zabbix** link. Rackpath brings no monitoring data:
 no problems, graphs or availability.
 

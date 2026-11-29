@@ -34,8 +34,8 @@ export default function (test, { base, shots }) {
     await rail.getByRole('link', { name: 'Users' }).click();
     await page.waitForURL(/\/admin\/users$/);
     assert.equal(await rail.getByLabel('Project').inputValue(), String(pid));
-    await rail.getByRole('link', { name: 'Locations' }).click();
-    await page.waitForURL(new RegExp(`/p/${pid}/locations$`));
+    await rail.getByRole('link', { name: 'Sites' }).click();
+    await page.waitForURL(new RegExp(`/p/${pid}/sites$`));
     // Also after a reload of an account-wide page.
     await page.goto(`${base}/activity`);
     await rail.getByRole('link', { name: 'Devices' }).waitFor();

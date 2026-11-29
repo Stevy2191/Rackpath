@@ -357,6 +357,7 @@ pub async fn get_rack(
     require(&current, Action::Read, &placed.chain)?;
     let mut v = rack_json(&mut conn, id).await?;
     v["devices"] = json!(super::devices::rack_devices(&mut conn, id).await?);
+    v["trail"] = super::sites::trail(&mut conn, "rack", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }

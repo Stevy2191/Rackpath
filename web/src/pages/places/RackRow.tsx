@@ -133,8 +133,8 @@ export function RackRow({ projectId, racks, canEdit, onChanged }: { projectId: n
                     }}
                   >
                     {canEdit && <GripVertical size={14} className="muted" aria-hidden />}
-                    <Link to={link.rack(projectId, r.id)} className="mono">{r.code}</Link>
-                    {r.name && <span className="small muted clip">{r.name}</span>}
+                    <Link to={link.rack(projectId, r.id)} draggable={false}>{r.name || r.code}</Link>
+                    {r.name && <span className="code-tag">{r.code}</span>}
                     <span className="grow" />
                     <span className="small muted">{r.u_height}U</span>
                   </div>

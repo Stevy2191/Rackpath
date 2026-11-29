@@ -76,7 +76,7 @@ function AddRackFlow({ projectId, locationId, onClose, onSaved }: { projectId: n
     return (
       <LocationForm
         projectId={projectId}
-        intro="A rack lives in a location (a building). Add one first; you can add floors and rooms later if you need them."
+        intro="A rack stands in a building. Add the building first; floors and rooms can come later if you ever need them."
         onClose={onClose}
         onSaved={(l) => {
           setNewLocation(l.id);
@@ -103,7 +103,7 @@ function AddRackFlow({ projectId, locationId, onClose, onSaved }: { projectId: n
 
 // ---------------------------------------------------------------- placing
 
-/** Devices waiting in Unplaced that can go in a rack, or in a room. */
+/** Devices that aren't in a building yet (just at a site) and can go in a rack, or in a room. */
 export function useUnplaced(projectId: number, where: 'rack' | 'room' | 'shelf', version = 0) {
   const types = useDeviceTypes(projectId);
   const list = useLoad(
@@ -118,7 +118,7 @@ export function useUnplaced(projectId: number, where: 'rack' | 'room' | 'shelf',
   return { devices: list.data && types.data ? list.data.filter(fits) : null, error: list.error ?? types.error, reload: list.reload };
 }
 
-const label = (d: Device) => `${d.code}${d.name ? ` · ${d.name}` : ''}${d.model ? ` (${d.model})` : ''}`;
+const label = (d: Device) => `${d.name ?? d.code}${d.model ? ` (${d.model})` : ''}${d.site ? ` · ${d.site.name}` : ''}`;
 
 /** Puts an Unplaced device into a rack at a U position. */
 export function PlaceInRack({
@@ -165,12 +165,12 @@ export function PlaceInRack({
       {!unplaced.devices ? (
         <Spinner />
       ) : unplaced.devices.length === 0 ? (
-        <p className="small muted">No devices are waiting in Unplaced. Use <strong>Add device</strong> to create one here.</p>
+        <p className="small muted">Every device is already in a rack or a building. Use <strong>Add device</strong> to create one here.</p>
       ) : (
         <>
           <SelectField
             label="Device"
-            hint="Devices waiting in Unplaced, e.g. ones an integration brought in"
+            hint="Devices at a site that aren't in a rack yet, e.g. ones an integration brought in"
             value={deviceId}
             onChange={(e) => setDeviceId(e.target.value)}
             options={unplaced.devices.map((d) => ({ value: String(d.id), label: label(d) }))}
@@ -217,11 +217,11 @@ export function PlaceInRoom({ projectId, roomId, onClose, onSaved }: { projectId
       {!unplaced.devices ? (
         <Spinner />
       ) : unplaced.devices.length === 0 ? (
-        <p className="small muted">No floor-standing devices (access points, printers, desktops…) are waiting in Unplaced.</p>
+        <p className="small muted">Every floor-standing device (access points, printers, desktops…) is already in a building.</p>
       ) : (
         <SelectField
           label="Device"
-          hint="Devices waiting in Unplaced that stand on the floor or mount on a wall or ceiling"
+          hint="Devices at a site that aren't in a building yet and stand on the floor or mount on a wall or ceiling"
           value={deviceId}
           onChange={(e) => setDeviceId(e.target.value)}
           options={unplaced.devices.map((d) => ({ value: String(d.id), label: label(d) }))}
@@ -302,7 +302,7 @@ export function PlaceDevice({ projectId, device, onClose, onSaved }: { projectId
   if (!places.data || !types.data) return null;
   return (
     <FormModal
-      title={`Place ${device.code}${device.name ? ` · ${device.name}` : ''}`}
+      title={`Put ${device.name ?? device.code} in a rack`}
       submitLabel="Place it"
       onClose={onClose}
       onSubmit={async () => {

@@ -16,17 +16,20 @@ export default function (test, { base, shots }) {
   test('locations list and adding a floor', async (page) => {
     pid = (await api(page, '/api/projects')).find((p) => p.code === 'ACME').id;
     await page.goto(`${base}/p/${pid}`);
-    await page.getByRole('link', { name: 'Locations' }).click();
-    await page.getByRole('heading', { name: 'Locations' }).waitFor();
-    await page.getByRole('link', { name: 'HQ' }).click();
+    await page.getByRole('link', { name: 'Sites' }).click();
+    await page.getByRole('heading', { name: 'Sites', exact: true }).waitFor();
+    // HQ was made without a site: it's listed on its own.
+    await page.getByRole('region', { name: 'Buildings without a site' }).getByRole('link', { name: /HQ/ }).click();
     await page.getByRole('heading', { name: /HQ/ }).waitFor();
+    await page.getByRole('tab', { name: /Floors/ }).click();
     await page.getByRole('button', { name: 'Add floor' }).click();
     await page.getByLabel('Code').fill('f1');
     await page.getByLabel('Name').fill('First floor');
     await page.getByLabel('Level').fill('1');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { name: /F1/ }).waitFor();
-    assert.match(await page.locator('.crumbs').innerText(), /HQ/);
+    // The building shows its name in the breadcrumbs.
+    assert.match(await page.locator('.crumbs').innerText(), /Headquarters/);
   });
 
   test('upload a floor plan image', async (page) => {
@@ -143,7 +146,7 @@ export default function (test, { base, shots }) {
     await dlg.getByText('→').waitFor();
     await dlg.getByRole('button', { name: 'Move', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await page.locator('.kv').getByText('Unplaced').waitFor();
+    await page.locator('.kv').getByRole('button', { name: 'Put it in a rack' }).waitFor();
     await snap(page, 'device');
   });
 

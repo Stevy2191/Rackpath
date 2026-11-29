@@ -162,8 +162,10 @@ pub struct Location {
     pub isp_secondary_circuit: Option<String>,
     pub isp_secondary_contact: Option<String>,
     pub notes: Option<String>,
-    /// Groups buildings (locations) of one campus; display only.
+    /// The site's name (kept in step with `site_id`); display only.
     pub site: Option<String>,
+    /// The site this building belongs to.
+    pub site_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -172,7 +174,7 @@ macro_rules! location_columns {
     () => {
         "id, project_id, code, name, address_street, address_city, address_state, address_postcode, address_country, \
          contact_name, contact_phone, contact_email, responsible_user_id, isp_primary_name, isp_primary_circuit, \
-         isp_primary_contact, isp_secondary_name, isp_secondary_circuit, isp_secondary_contact, notes, site, created_at, updated_at"
+         isp_primary_contact, isp_secondary_name, isp_secondary_circuit, isp_secondary_contact, notes, site, site_id, created_at, updated_at"
     };
 }
 
@@ -210,6 +212,9 @@ pub struct LocationFields {
     isp_secondary_contact: Option<String>,
     notes: Option<String>,
     site: Option<String>,
+    /// The site the building belongs to (null: none).
+    #[serde(default, deserialize_with = "super::nullable")]
+    site_id: Option<Option<i64>>,
 }
 
 /// Index of the site in `location_values`.
@@ -355,7 +360,8 @@ pub async fn create_location(
     require(&current, Action::Write, &Chain::project(project_id))?;
     let code = code_or_400(body.code.as_deref().unwrap_or(""))?;
     let responsible = body.responsible_user_id.flatten();
-    let values = location_values(body, None);
+    let site_id = body.site_id.flatten();
+    let mut values = location_values(body, None);
     check_len("Name", &values[0], 255)?;
     check_len("Site", &values[SITE], 100)?;
     let mut tx = state.pool.begin().await?;
@@ -365,13 +371,16 @@ pub async fn create_location(
         .await?;
     exists.ok_or(AppError::NotFound)?;
     check_user_exists(&mut tx, responsible).await?;
+    if let Some(site) = site_id {
+        values[SITE] = Some(super::sites::check_site(&mut tx, project_id, site).await?);
+    }
     let now = now_ts();
     let mut q = sqlx::query(
         "INSERT INTO locations (project_id, code, name, address_street, address_city, address_state, address_postcode,
          address_country, contact_name, contact_phone, contact_email, isp_primary_name, isp_primary_circuit,
          isp_primary_contact, isp_secondary_name, isp_secondary_circuit, isp_secondary_contact, notes, site,
-         responsible_user_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         responsible_user_id, site_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(project_id)
     .bind(&code);
@@ -380,6 +389,7 @@ pub async fn create_location(
     }
     let id = q
         .bind(responsible)
+        .bind(site_id)
         .bind(&now)
         .bind(&now)
         .execute(&mut *tx)
@@ -395,7 +405,7 @@ pub async fn create_location(
         Entry::new("create", "location", Some(id))
             .path(placed.path.clone())
             .project(Some(project_id))
-            .changes(json!({ "code": code, "name": values[0], "site": values[SITE] })),
+            .changes(json!({ "code": code, "name": values[0], "site": values[SITE], "site_id": site_id })),
     )
     .await?;
     let item = load_location(&mut tx, id).await?;
@@ -422,6 +432,7 @@ pub async fn get_location(
     let mut v = serde_json::to_value(&location).unwrap_or_default();
     v["path"] = json!(placed.path);
     v["floors"] = json!(floors);
+    v["trail"] = super::sites::trail(&mut conn, "location", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }
@@ -443,26 +454,46 @@ pub async fn update_location(
     };
     let responsible = super::apply_nullable(body.responsible_user_id, old.responsible_user_id);
     check_user_exists(&mut tx, responsible).await?;
-    let values = location_values(body, Some(&old));
+    let site_change = body.site_id;
+    let site_id = super::apply_nullable(site_change, old.site_id);
+    let mut values = location_values(body, Some(&old));
+    match (site_change, site_id) {
+        (Some(_), Some(site)) => {
+            values[SITE] = Some(super::sites::check_site(&mut tx, placed.project_id, site).await?)
+        }
+        (Some(None), None) => values[SITE] = None,
+        _ => {}
+    }
     check_len("Name", &values[0], 255)?;
     check_len("Site", &values[SITE], 100)?;
     let mut q = sqlx::query(
         "UPDATE locations SET code = ?, name = ?, address_street = ?, address_city = ?, address_state = ?,
          address_postcode = ?, address_country = ?, contact_name = ?, contact_phone = ?, contact_email = ?,
          isp_primary_name = ?, isp_primary_circuit = ?, isp_primary_contact = ?, isp_secondary_name = ?,
-         isp_secondary_circuit = ?, isp_secondary_contact = ?, notes = ?, site = ?, responsible_user_id = ?, updated_at = ?
-         WHERE id = ?",
+         isp_secondary_circuit = ?, isp_secondary_contact = ?, notes = ?, site = ?, responsible_user_id = ?, site_id = ?,
+         updated_at = ? WHERE id = ?",
     )
     .bind(&code);
     for v in &values {
         q = q.bind(v);
     }
     q.bind(responsible)
+        .bind(site_id)
         .bind(now_ts())
         .bind(id)
         .execute(&mut *tx)
         .await?;
     hierarchy::reindex(&mut tx, Subtree::Location(id)).await?;
+    if site_id != old.site_id {
+        // Devices in the building go with it.
+        sqlx::query(
+            "UPDATE devices SET site_id = ? WHERE id IN (SELECT ref_id FROM search_entries WHERE kind = 'device' AND location_id = ?)",
+        )
+        .bind(site_id)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     let new = load_location(&mut tx, id).await?;
     let path = hierarchy::get(&mut tx, ScopeType::Location, id).await?.path;
     let changes = audit::diff(
@@ -675,6 +706,7 @@ pub async fn get_floor(
         .unwrap_or_default();
     v["racks"] = json!(racks);
     v["devices"] = json!(devices);
+    v["trail"] = super::sites::trail(&mut conn, "floor", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }
@@ -946,6 +978,7 @@ pub async fn get_room(
     v["path"] = json!(placed.path);
     v["racks"] = json!(super::racks::racks_where(&mut conn, "room", id).await?);
     v["devices"] = json!(super::devices::room_devices(&mut conn, id).await?);
+    v["trail"] = super::sites::trail(&mut conn, "room", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }

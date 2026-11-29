@@ -1,6 +1,6 @@
 // Project pages, added as phase 7 lands (nav entries live in layout/Shell.tsx).
 import type { ReactNode } from 'react';
-import { Route } from 'react-router-dom';
+import { Navigate, Route } from 'react-router-dom';
 import { PortPage } from './pages/cabling/PortPage';
 import { AddressPage } from './pages/ipam/Address';
 import { IpamPage } from './pages/ipam/Ipam';
@@ -14,13 +14,16 @@ import { IntegrationPage, IntegrationsPage } from './pages/integrations/Integrat
 import { DiagramPage, DiagramsPage } from './pages/diagrams/Diagrams';
 import { DevicePage, DevicesPage } from './pages/devices/Devices';
 import { FloorPage } from './pages/places/Floor';
-import { LocationPage, LocationsPage } from './pages/places/Locations';
+import { LocationPage } from './pages/places/Locations';
+import { SitePage, SitesPage } from './pages/places/Sites';
 import { RackPage } from './pages/places/Rack';
 import { RoomPage } from './pages/places/Room';
 
 export const projectRoutes: ReactNode = (
   <>
-    <Route path="locations" element={<LocationsPage />} />
+    <Route path="sites" element={<SitesPage />} />
+    <Route path="sites/:id" element={<SitePage />} />
+    <Route path="locations" element={<Navigate to="../sites" replace />} />
     <Route path="locations/:id" element={<LocationPage />} />
     <Route path="floors/:id" element={<FloorPage />} />
     <Route path="rooms/:id" element={<RoomPage />} />

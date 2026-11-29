@@ -24,6 +24,7 @@ pub mod ports;
 pub mod projects;
 pub mod racks;
 pub mod search;
+pub mod sites;
 pub mod tags;
 
 pub mod templates;
@@ -135,6 +136,17 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/api/account/transfer-ownership",
             post(account::transfer_ownership),
+        )
+        // Sites
+        .route(
+            "/api/projects/{id}/sites",
+            get(sites::list_sites).post(sites::create_site),
+        )
+        .route(
+            "/api/sites/{id}",
+            get(sites::get_site)
+                .patch(sites::update_site)
+                .delete(sites::delete_site),
         )
         // Locations, floors, rooms
         .route(

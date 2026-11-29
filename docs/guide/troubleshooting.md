@@ -74,9 +74,11 @@ that are gone from the source* on the integration; see
 [Integrations](integrations.md#when-something-disappears-at-the-source). A
 device with documented cables is always kept: delete it by hand.
 
-**Devices came in as Unplaced.**
-That's expected: sources don't know which rack something is in. Edit each
-device and choose its place.
+**Devices came in without a site, or outside any rack.**
+That's expected: sources don't know which rack something is in. In a
+project with one site, new devices belong to it; with several, open each
+device, use **Move** and choose its site. Racks are optional: use **Put it
+in a rack** where you want one.
 
 ## Network discovery
 

@@ -34,7 +34,7 @@ nav:
   - Getting started:
       - Install: installation.md
       - First steps: first-steps.md
-      - Places, racks and devices: places-and-devices.md
+      - Sites, racks and devices: places-and-devices.md
   - Documenting the network:
       - Ports and cabling: cabling.md
       - IP addresses: ip-addresses.md

@@ -6,6 +6,7 @@ import type { Device, Mount, Placement } from '../../types';
 import { FormModal, SelectField, Spinner, TextArea, TextField } from '../../ui';
 import { num, useDeviceTypes, useForm, useTemplates } from '../places/common';
 import { MoveDialog } from '../places/Move';
+import { useSites } from '../places/Sites';
 
 export const STATUSES = ['planned', 'active', 'spare', 'faulty', 'retired'] as const;
 const statusOptions = STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }));
@@ -44,6 +45,8 @@ export function DeviceForm({
 }) {
   const types = useDeviceTypes(projectId);
   const templates = useTemplates(projectId);
+  const sites = useSites(projectId);
+  const [site, setSite] = useState(placement.type === 'unplaced' && placement.site_id ? String(placement.site_id) : '');
   const [codeTouched, setCodeTouched] = useState(false);
   const f = useForm({
     device_type_id: '',
@@ -92,6 +95,8 @@ export function DeviceForm({
   if (!types.data || !templates.data) return null;
   const v = f.values;
   const zeroU = v.mount.startsWith('zero');
+  const siteList = sites.data ?? [];
+  const chosenSite = site || (siteList.length === 1 ? String(siteList[0].id) : '');
   return (
     <FormModal
       title="Add device"
@@ -101,7 +106,9 @@ export function DeviceForm({
         const place =
           placement.type === 'rack'
             ? { type: 'rack', rack_id: placement.rack_id, u: zeroU ? null : num(v.u), face: v.face, mount: v.mount }
-            : placement;
+            : placement.type === 'unplaced'
+              ? { type: 'unplaced', site_id: chosenSite ? Number(chosenSite) : null }
+              : placement;
         const body: Record<string, unknown> = {
           code: v.code || undefined,
           name: v.name,
@@ -134,6 +141,15 @@ export function DeviceForm({
           options={usableTypes.map((t) => ({ value: String(t.id), label: t.label }))}
         />
       </div>
+      {placement.type === 'unplaced' && siteList.length > 1 && (
+        <SelectField
+          label="Site"
+          hint="Where it is. Put it in a rack later if you want; most devices never need one."
+          value={chosenSite}
+          onChange={(e) => setSite(e.target.value)}
+          options={[{ value: '', label: 'Choose a site…' }, ...siteList.map((s) => ({ value: String(s.id), label: s.name }))]}
+        />
+      )}
       {usableTemplates.length > 0 && (
         <SelectField
           label="Template (optional)"
@@ -154,14 +170,14 @@ export function DeviceForm({
       )}
       <div className="grid-2">
         <TextField
-          label="Code"
+          label="Code (for labels)"
           maxLength={16}
           value={v.code}
           onChange={(e) => {
             setCodeTouched(true);
             f.set('code', e.target.value);
           }}
-          hint="Suggested from the type; leave as is or change it"
+          hint="A short label, filled in for you"
         />
         <SelectField label="Status" {...f.bind('status')} options={statusOptions} />
         <TextField label="Serial number" {...f.bind('serial_number')} />
@@ -254,6 +270,8 @@ export interface PlaceOption {
 export function MoveDevice({ device, projectId, onClose, onSaved }: { device: Device; projectId: number; onClose: () => void; onSaved: () => void }) {
   const p = device.placement;
   const [kind, setKind] = useState<'rack' | 'room' | 'unplaced'>(p.type === 'room' ? 'room' : p.type === 'unplaced' ? 'unplaced' : 'rack');
+  const sites = useSites(projectId);
+  const [site, setSite] = useState(String(device.site?.id ?? ''));
   const [target, setTarget] = useState(p.type === 'rack' ? String(p.rack_id) : p.type === 'room' ? String(p.room_id) : '');
   const f = useForm({
     u: p.type === 'rack' && p.u != null ? String(p.u) : '',
@@ -269,7 +287,7 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
   const id = Number(target || options[0]?.id) || null;
   const placement =
     kind === 'unplaced'
-      ? { type: 'unplaced' }
+      ? { type: 'unplaced', site_id: site ? Number(site) : (sites.data?.[0]?.id ?? null) }
       : !id
         ? null
         : kind === 'room'
@@ -277,7 +295,7 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
           : { type: 'rack', rack_id: id, u: zeroU ? null : num(f.values.u), face: f.values.face, mount: f.values.mount };
   return (
     <MoveDialog
-      title={`Move ${device.code}`}
+      title={`Move ${device.name ?? device.code}`}
       resource={{ type: 'device', id: device.id }}
       target={placement ? { placement } : null}
       onClose={onClose}
@@ -292,10 +310,18 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
         }}
         options={[
           { value: 'rack', label: 'A rack' },
-          { value: 'room', label: 'A room (floor-standing)' },
-          { value: 'unplaced', label: 'Unplaced' },
+          { value: 'room', label: 'A building or room, not in a rack' },
+          { value: 'unplaced', label: 'Just a site (no building)' },
         ]}
       />
+      {kind === 'unplaced' && (
+        <SelectField
+          label="Site"
+          value={site || String(sites.data?.[0]?.id ?? '')}
+          onChange={(e) => setSite(e.target.value)}
+          options={(sites.data ?? []).map((s) => ({ value: String(s.id), label: s.name }))}
+        />
+      )}
       {kind !== 'unplaced' &&
         (places ? (
           <SelectField label={kind === 'rack' ? 'Rack' : 'Room'} value={target} onChange={(e) => setTarget(e.target.value)} options={options.map((o) => ({ value: String(o.id), label: o.path.split('/').slice(1).join(' / ') }))} />

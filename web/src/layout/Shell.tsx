@@ -28,7 +28,7 @@ export function useProject(): ProjectCtx {
 /** Sections of a project, added to as phase 7 lands. */
 export const projectNav: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
   { to: '', label: 'Overview', icon: <LayoutDashboard size={18} />, end: true },
-  { to: 'locations', label: 'Locations', icon: <MapPin size={18} /> },
+  { to: 'sites', label: 'Sites', icon: <MapPin size={18} /> },
   { to: 'devices', label: 'Devices', icon: <Server size={18} /> },
   { to: 'ipam', label: 'IP addresses', icon: <Network size={18} /> },
   { to: 'vlans', label: 'VLANs and Wi-Fi', icon: <Waypoints size={18} /> },

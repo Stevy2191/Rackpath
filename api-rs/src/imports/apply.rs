@@ -494,8 +494,10 @@ async fn devices(
                 };
                 let id = sqlx::query(
                     "INSERT INTO devices (project_id, device_type_id, code, name, hostname, mac, manufacturer, model,
-                     serial_number, firmware, external_url, source, external_id, source_integration_id, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'integration', ?, ?, ?, ?)",
+                     serial_number, firmware, external_url, source, external_id, source_integration_id, created_at, updated_at,
+                     site_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'integration', ?, ?, ?, ?,
+                             (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(id) END FROM sites WHERE project_id = ?))",
                 )
                 .bind(t.project_id)
                 .bind(type_id)
@@ -512,6 +514,7 @@ async fn devices(
                 .bind(t.integration_id)
                 .bind(now)
                 .bind(now)
+                .bind(t.project_id)
                 .execute(&mut *conn)
                 .await?
                 .last_insert_rowid();

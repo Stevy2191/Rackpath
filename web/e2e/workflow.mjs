@@ -14,46 +14,68 @@ export default function (test, { base, shots }) {
     return r.status() === 204 ? null : r.json();
   };
 
-  test('a new project walks from Get started to a rack', async (page) => {
+  test('a new project walks from Get started to a site, a building and a rack', async (page) => {
     s.pid = (await call(page, 'post', '/api/projects', { code: 'HOMELAB', name: 'Home lab' })).id;
     await page.goto(`${base}/p/${s.pid}`);
     const steps = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Get started' }) });
-    await steps.getByRole('button', { name: 'Add location' }).click();
-    await page.getByRole('dialog').getByLabel('Code', { exact: true }).fill('HOUSE');
+    await steps.getByRole('button', { name: 'Add site' }).click();
+    await page.getByRole('dialog').getByLabel('Name').fill('Home');
+    await page.getByRole('dialog').getByLabel('IP block (optional)').fill('10.1.0.0/16');
     await page.getByRole('button', { name: 'Save' }).click();
-    // One floor, no rooms drawn: the location page shows racks directly.
-    await page.getByRole('heading', { name: 'Racks' }).waitFor();
-    await page.getByText('Everything is on one floor').waitFor();
-    await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Racks' }) }).getByRole('button', { name: 'Add rack' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor();
+    await page.getByText('10.1.0.0/16').first().waitFor();
+    // A building for the racks.
+    await page.getByRole('button', { name: 'Add building' }).click();
+    await page.getByRole('dialog').getByLabel('Name').first().fill('House');
+    await page.getByRole('button', { name: 'Save' }).click();
+    // One floor, no rooms drawn: the building opens on its racks.
+    await page.getByRole('heading', { name: 'Racks side by side' }).waitFor();
+    assert.match((await page.locator('.crumbs').innerText()).replace(/\s+/g, ' '), /Sites \/ Home \/ House/);
+    await page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Racks side by side' }) }).getByRole('button', { name: 'Add rack' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('In HOUSE').waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] input')].some((i) => i.value === 'RK01'));
-    assert.equal(await dlg.getByLabel('Code', { exact: true }).inputValue(), 'RK01');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('heading', { level: 1, name: 'RK01' }).waitFor();
     s.rack = Number(page.url().split('/').pop());
   });
 
-  test('a device waiting in Unplaced is placed by clicking a free U', async (page) => {
-    await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'switch', name: 'Core switch' });
+  test('a device at the site is brought into the rack by clicking a free U', async (page) => {
+    // With one site, a new device belongs to it.
+    const d = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'switch', name: 'Core switch' });
+    assert.equal(d.site.name, 'Home');
     await page.goto(`${base}/p/${s.pid}`);
-    await page.getByText('device(s)').first().waitFor();
-    await page.getByText(/are waiting in Unplaced/).waitFor();
+    await page.getByText('1 device(s)').first().waitFor();
     await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
-    await page.getByRole('button', { name: 'Place a device (1 unplaced)' }).waitFor();
+    await page.getByRole('button', { name: 'Bring in a device (1 not in a rack)' }).waitFor();
     await page.getByRole('button', { name: 'Add a device at U10' }).click();
-    await page.getByRole('button', { name: 'A device from Unplaced (1)' }).click();
+    await page.getByRole('button', { name: "A device that isn't in a rack yet (1)" }).click();
     const dlg = page.getByRole('dialog');
     assert.equal(await dlg.getByLabel('Position (U)').inputValue(), '10');
     assert.match(await dlg.getByLabel('Device', { exact: true }).locator('option:checked').innerText(), /Core switch/);
     await page.getByRole('button', { name: 'Place it' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await page.locator('.rack-device', { hasText: 'SW01' }).first().waitFor();
-    assert.equal(await page.getByRole('button', { name: /Place a device/ }).count(), 0, 'nothing left to place');
-    // All three steps done: Get started is gone.
+    // Names lead on the rack.
+    await page.locator('.rack-device', { hasText: 'Core switch' }).first().waitFor();
+    assert.equal(await page.getByRole('button', { name: /Bring in a device/ }).count(), 0, 'nothing left to bring in');
+    // Both steps done: Get started is gone.
     await page.goto(`${base}/p/${s.pid}`);
-    await page.getByRole('heading', { name: 'Placed devices' }).waitFor();
+    await page.locator('h2', { hasText: 'Sites' }).waitFor();
     assert.equal(await page.getByRole('heading', { name: 'Get started' }).count(), 0);
+  });
+
+  test('deleting a device from its page goes back to the rack', async (page) => {
+    const d = await call(page, 'post', `/api/projects/${s.pid}/devices`, {
+      device_type: 'patch_panel', name: 'Old panel', placement: { type: 'rack', rack_id: s.rack, u: 30, face: 'front', mount: 'full_width' },
+    });
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    await page.locator(`.rack-device[data-device=${d.code}]`).click();
+    await page.locator('aside').getByRole('link', { name: 'Open device' }).click();
+    await page.getByRole('heading', { level: 1, name: /Old panel/ }).waitFor();
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await page.getByLabel(`Type ${d.code} to confirm`).fill(d.code);
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+    await page.waitForURL(new RegExp(`/racks/${s.rack}$`));
   });
 
   test('racks stand side by side in rows, front and rear', async (page) => {
@@ -81,8 +103,12 @@ export default function (test, { base, shots }) {
     // Drag a device from one rack into another.
     await rowA.locator('.rack-device[data-device=PP01]').dragTo(rowA.locator('.rack-row-item').first().getByRole('button', { name: 'Add a device at U30' }));
     await page.waitForFunction(() => document.querySelectorAll('.rack-row-item')[0]?.querySelector('[data-device=PP01]'));
-    // Drag a rack's heading onto another to reorder the row.
+    // Drag a rack's heading onto another to reorder the row (both in view,
+    // so the page doesn't scroll mid-drag).
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: size.width, height: 1500 });
     await rowA.locator('.rack-row-head').nth(1).dragTo(rowA.locator('.rack-row-head').nth(0));
+    await page.setViewportSize(size);
     await page.getByText('Row A reordered').waitFor();
     await page.waitForFunction(() => document.querySelector('[aria-label="Row A"] .rack-row-head a')?.textContent === 'RK02');
     const racks = (await call(page, 'get', `/api/rooms/${room}`)).racks.map((r) => `${r.code}:${r.row_label}${r.row_position}`);
@@ -127,13 +153,13 @@ export default function (test, { base, shots }) {
     await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
     const items = page.getByLabel(`On shelf ${shelf.code}`).locator('.shelf-item');
     await items.nth(2).waitFor();
-    const names = async () => (await items.locator('.rack-device-name').allInnerTexts()).join(' ');
+    const names = async () => (await items.locator('.rack-device-title').allInnerTexts()).join(' ');
     assert.equal(await names(), 'pve1 pve2 pve3');
     await items.nth(0).scrollIntoViewIfNeeded();
     await snap(page, 'shelf');
     // Drag pve3 onto pve1: it goes first.
     await items.nth(2).dragTo(items.nth(0));
-    await page.waitForFunction((code) => [...document.querySelectorAll(`[aria-label="On shelf ${code}"] .rack-device-name`)].map((e) => e.textContent).join(' ') === 'pve3 pve1 pve2', shelf.code);
+    await page.waitForFunction((code) => [...document.querySelectorAll(`[aria-label="On shelf ${code}"] .rack-device-title`)].map((e) => e.textContent).join(' ') === 'pve3 pve1 pve2', shelf.code);
     // The shelf's panel adds a fourth.
     await page.locator('.rack-device', { has: page.getByLabel(`On shelf ${shelf.code}`) }).click({ position: { x: 3, y: 3 } });
     await page.getByText(`On ${shelf.code} (3)`).waitFor();
@@ -146,7 +172,7 @@ export default function (test, { base, shots }) {
     await page.waitForFunction((code) => document.querySelectorAll(`[aria-label="On shelf ${code}"] .shelf-item`).length === 4, shelf.code);
   });
 
-  test('an Unplaced device is placed from its page or the device list', async (page) => {
+  test('a device just at the site is put in a rack from its page or the device list', async (page) => {
     // Adding a device: the most common type first, name first.
     await page.goto(`${base}/p/${s.pid}/devices`);
     await page.getByRole('button', { name: 'Add device' }).click();
@@ -154,24 +180,28 @@ export default function (test, { base, shots }) {
     assert.match(await dlg.getByLabel('Type').locator('option:checked').innerText(), /Server/);
     await dlg.getByLabel('Name', { exact: true }).fill('pve9');
     await page.getByRole('button', { name: 'Save' }).click();
-    // Its page says it isn't placed yet and offers to place it.
-    await page.getByText('Not placed yet.').waitFor();
-    await page.getByRole('button', { name: 'Place it' }).click();
+    // It belongs to the site; a rack is optional.
+    await page.getByRole('heading', { level: 1, name: /pve9/ }).waitFor();
+    await page.locator('.kv').getByRole('link', { name: 'Home' }).waitFor();
+    await page.locator('.kv').getByRole('button', { name: 'Put it in a rack' }).click();
     await dlg.getByLabel('Rack').selectOption({ label: 'HOUSE / RK01' });
     await dlg.getByLabel('Position (U)').fill('38');
     await page.getByRole('button', { name: 'Place it' }).last().click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
-    assert.equal(await page.getByText('Not placed yet.').count(), 0);
     await page.locator('.crumbs').getByText('RK01').waitFor();
     assert.equal(await page.locator('.crumbs').getByText('DEFAULT').count(), 0, 'no floor 0 / DEFAULT room in the breadcrumbs');
     // From the list.
     const ap = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'access_point', name: 'Hall AP' });
-    await page.goto(`${base}/p/${s.pid}/devices?unplaced=1`);
-    await page.getByRole('button', { name: `Place ${ap.code}` }).click();
+    await page.goto(`${base}/p/${s.pid}/devices`);
+    await page.getByRole('button', { name: 'Put Hall AP in a rack' }).click();
     await dlg.getByLabel('Where').selectOption({ label: 'HOUSE' });
     await page.getByRole('button', { name: 'Place it' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     const placed = await call(page, 'get', `/api/devices/${ap.id}`);
     assert.equal(placed.placement.type, 'room');
+    // The site's page lists every device there.
+    const site = (await call(page, 'get', `/api/projects/${s.pid}/sites`))[0];
+    await page.goto(`${base}/p/${s.pid}/sites/${site.id}`);
+    for (const name of ['Core switch', 'pve9', 'Hall AP']) await page.getByRole('table').getByText(name, { exact: true }).waitFor();
   });
 }

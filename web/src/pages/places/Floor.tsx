@@ -156,7 +156,7 @@ export function FloorPage() {
 
   return (
     <div>
-      <Crumbs path={f.path} links={[link.location(project.id, f.location_id)]} />
+      <Crumbs path={f.path} links={[link.location(project.id, f.location_id)]} trail={f.trail} />
       <PageHeader
         title={<><span className="mono">{f.code}</span>{f.name && <span className="title-name"> {f.name}</span>}</>}
         subtitle={`Level ${f.level}`}

@@ -52,7 +52,27 @@ export interface SearchHit {
   name?: string;
 }
 
+/** The building and site something sits in (for breadcrumbs). */
+export interface Trail {
+  building: { id: number; code: string; name: string | null } | null;
+  site: { id: number; name: string } | null;
+}
+
+export interface Site {
+  id: number;
+  project_id: number;
+  code: string;
+  name: string;
+  /** Address block, e.g. 10.10.0.0/16. */
+  ip_block: string | null;
+  address: string | null;
+  notes: string | null;
+  counts: { buildings: number; racks: number; devices: number };
+  can_edit?: boolean;
+}
+
 export interface Location {
+  trail?: Trail;
   id: number;
   project_id: number;
   code: string;
@@ -73,8 +93,9 @@ export interface Location {
   isp_secondary_circuit: string | null;
   isp_secondary_contact: string | null;
   notes: string | null;
-  /** Groups a campus's buildings; display only. */
+  /** The site's name (display only); site_id is the link. */
   site: string | null;
+  site_id: number | null;
   path?: string;
   can_edit?: boolean;
   counts?: { floors: number; rooms: number; racks: number; devices: number };
@@ -92,6 +113,7 @@ export interface FloorSummary {
 }
 
 export interface Floor {
+  trail?: Trail;
   id: number;
   location_id: number;
   code: string;
@@ -111,6 +133,7 @@ export interface Floor {
 }
 
 export interface Room {
+  trail?: Trail;
   id: number;
   floor_id: number;
   code: string;
@@ -140,6 +163,7 @@ export const RACK_TYPE_LABEL: Record<RackType, string> = {
 };
 
 export interface Rack {
+  trail?: Trail;
   id: number;
   room_id: number;
   code: string;
@@ -169,11 +193,12 @@ export type Placement =
   | { type: 'room'; room_id: number; x: number | null; y: number | null; rotation: number | null }
   | { type: 'rack'; rack_id: number; u: number | null; face: 'front' | 'rear' | 'both'; mount: Mount }
   | { type: 'tray'; tray_id: number; /** Left to right on the shelf, from 1. */ position?: number | null }
-  | { type: 'unplaced' };
+  | { type: 'unplaced'; /** Just at a site: not in any building. */ site_id?: number | null };
 
 export type Mount = 'full_width' | 'half_left' | 'half_right' | 'zero_u_left' | 'zero_u_right';
 
 export interface Device {
+  trail?: Trail;
   id: number;
   project_id: number;
   code: string;
@@ -181,6 +206,12 @@ export interface Device {
   path: string;
   device_type: { id: number; key: string; label: string; prefix: string };
   placement: Placement;
+  /** The site it belongs to: its building's, or its own. */
+  site: { id: number; name: string } | null;
+  /** Its main IP address. */
+  ip: string | null;
+  building_name?: string | null;
+  rack_name?: string | null;
   u_height: number | null;
   depth: 'half' | 'full' | null;
   manufacturer: string | null;
