@@ -11,18 +11,29 @@ import { DevicePowerPanel } from '../power/Power';
 import { DeviceTagsForm, TagChip, useTags } from '../ProjectSettings';
 import { CsvButton, ReportButton } from '../Exports';
 import { Badge, Button, Card, ErrorBox, PageHeader, SelectField, Spinner, Table, Tabs, TextField, fmtTime, message, useLoad, useToast } from '../../ui';
-import { Crumbs, DeleteModal, KeyValues, prettyPath, useDeviceTypes } from '../places/common';
-import { DeviceEdit, DeviceForm, MoveDevice, STATUSES, type PlaceOption } from './DeviceForm';
+import { Crumbs, DeleteModal, KeyValues, NameWithCode, useDeviceTypes, useGoBack, visibleParts } from '../places/common';
+import { ipSortKey, useSites } from '../places/Sites';
+import { DeviceEdit, DeviceForm, MoveDevice, STATUSES } from './DeviceForm';
 import { ShelfPanel } from '../places/Rack';
 import { PlaceDevice, PlaceOnShelf } from '../places/Quick';
 
 export const statusTone = (s: Device['status']) => (s === 'active' ? 'ok' : s === 'faulty' ? 'danger' : s === 'planned' ? 'info' : s === 'spare' ? 'accent' : 'neutral');
 
+/** A device's name with its code in small print. */
+export function DeviceName({ d }: { d: Device }) {
+  return <NameWithCode name={d.name} code={d.code} />;
+}
+
 /** Where a device is, as a link. */
 export function PlacementText({ d, projectId }: { d: Device; projectId: number }) {
   const p = d.placement;
-  const parent = prettyPath(d.path.split('/').slice(0, -1).join('/'));
-  if (p.type === 'unplaced') return <span className="muted">Unplaced</span>;
+  // Names where they're known: "Exhibit hall / Network rack", not "HALL / RK01".
+  const parts = visibleParts(d.path.split('/').slice(1, -1)).map((x) => x.part);
+  if (d.building_name && parts.length) parts[0] = d.building_name;
+  if (p.type === 'rack' && d.rack_name && parts.length > 1) parts[parts.length - 1] = d.rack_name;
+  const parent = parts.join(' / ');
+  if (p.type === 'unplaced')
+    return d.site ? <Link to={link.site(projectId, d.site.id)}>{d.site.name} (not in a rack)</Link> : <span className="muted">No site</span>;
   const to = p.type === 'rack' ? link.rack(projectId, p.rack_id) : p.type === 'room' ? link.room(projectId, p.room_id) : link.device(projectId, p.tray_id);
   const extra = p.type === 'rack' ? (p.mount.startsWith('zero') ? ' · zero-U' : p.u != null ? ` · U${p.u}` : ' · no position') : '';
   return (
@@ -40,7 +51,7 @@ export function DevicesPage() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const types = useDeviceTypes(project.id);
-  const places = useLoad(() => api.get<PlaceOption[]>(`/api/projects/${project.id}/places`), [project.id]);
+  const sites = useSites(project.id);
   const tags = useTags(project.id);
   const [q, setQ] = useState(params.get('q') ?? '');
   const [rows, setRows] = useState<Device[] | null>(null);
@@ -52,8 +63,7 @@ export function DevicesPage() {
     q: params.get('q') ?? undefined,
     device_type: params.get('type') ?? undefined,
     status: params.get('status') ?? undefined,
-    location_id: params.get('location') ?? undefined,
-    unplaced: params.get('unplaced') === '1' ? true : undefined,
+    site_id: params.get('site') ?? undefined,
     tag: params.get('tag') ?? undefined,
   };
   const key = JSON.stringify(filters);
@@ -122,23 +132,14 @@ export function DevicesPage() {
             options={[{ value: '', label: 'Any tag' }, ...(tags.data ?? []).map((t) => ({ value: t.name, label: t.name }))]}
           />
         )}
-        <SelectField
-          label="Where"
-          value={params.get('unplaced') === '1' ? 'unplaced' : (params.get('location') ?? '')}
-          onChange={(e) => {
-            const p = new URLSearchParams(params);
-            p.delete('location');
-            p.delete('unplaced');
-            if (e.target.value === 'unplaced') p.set('unplaced', '1');
-            else if (e.target.value) p.set('location', e.target.value);
-            setParams(p, { replace: true });
-          }}
-          options={[
-            { value: '', label: 'Anywhere' },
-            { value: 'unplaced', label: 'Unplaced' },
-            ...(places.data ?? []).filter((x) => x.kind === 'location').map((x) => ({ value: String(x.id), label: x.path.split('/').slice(1).join(' / ') })),
-          ]}
-        />
+        {(sites.data?.length ?? 0) > 1 && (
+          <SelectField
+            label="Site"
+            value={params.get('site') ?? ''}
+            onChange={(e) => setParam('site', e.target.value)}
+            options={[{ value: '', label: 'All sites' }, ...(sites.data ?? []).map((s) => ({ value: String(s.id), label: s.name }))]}
+          />
+        )}
       </div>
       <ErrorBox error={error} onRetry={() => load()} />
       {!rows ? (
@@ -151,28 +152,30 @@ export function DevicesPage() {
             onRowClick={(d) => nav(link.device(project.id, d.id))}
             empty="No devices match"
             columns={[
-              { key: 'code', label: 'Code', render: (d) => <Link to={link.device(project.id, d.id)} className="mono">{d.code}</Link>, sort: (d) => d.code },
-              { key: 'name', label: 'Name', render: (d) => d.name, sort: (d) => d.name ?? '' },
+              { key: 'name', label: 'Name', render: (d) => <Link to={link.device(project.id, d.id)} onClick={(e) => e.stopPropagation()}><DeviceName d={d} /></Link>, sort: (d) => (d.name ?? d.code).toLowerCase() },
               { key: 'type', label: 'Type', render: (d) => d.device_type.label, sort: (d) => d.device_type.label },
+              { key: 'site', label: 'Site', render: (d) => d.site?.name ?? <span className="muted">—</span>, sort: (d) => d.site?.name ?? '~' },
+              { key: 'ip', label: 'IP address', render: (d) => d.ip && <span className="mono">{d.ip}</span>, sort: (d) => ipSortKey(d.ip) },
               {
                 key: 'where',
-                label: 'Where',
+                label: 'Rack or building',
                 render: (d) =>
-                  d.placement.type === 'unplaced' && canWrite ? (
-                    <span className="row">
-                      <span className="muted">Unplaced</span>
+                  d.placement.type === 'unplaced' ? (
+                    canWrite ? (
                       <Button
                         variant="ghost"
                         icon={<ArrowDownToLine size={14} />}
-                        aria-label={`Place ${d.code}`}
+                        aria-label={`Put ${d.name ?? d.code} in a rack`}
                         onClick={(e) => {
                           e.stopPropagation();
                           setPlacing(d);
                         }}
                       >
-                        Place
+                        Put in a rack
                       </Button>
-                    </span>
+                    ) : (
+                      <span className="muted">—</span>
+                    )
                   ) : (
                     <PlacementText d={d} projectId={project.id} />
                   ),
@@ -198,7 +201,12 @@ export function DevicesPage() {
         />
       )}
       {adding && (
-        <DeviceForm projectId={project.id} placement={{ type: 'unplaced' }} onClose={() => setAdding(false)} onSaved={(d) => nav(link.device(project.id, d.id))} />
+        <DeviceForm
+          projectId={project.id}
+          placement={{ type: 'unplaced', site_id: params.get('site') ? Number(params.get('site')) : undefined }}
+          onClose={() => setAdding(false)}
+          onSaved={(d) => nav(link.device(project.id, d.id))}
+        />
       )}
     </div>
   );
@@ -207,8 +215,8 @@ export function DevicesPage() {
 export function DevicePage() {
   const { project } = useProject();
   const { id } = useParams();
-  const nav = useNavigate();
   const toast = useToast();
+  const goBack = useGoBack();
   const dev = useLoad(() => api.get<Device>(`/api/devices/${id}`), [id]);
   const [modal, setModal] = useState<'edit' | 'move' | 'delete' | 'tags' | 'shelf-add' | 'shelf-place' | 'place' | null>(null);
   const [params, setParams] = useSearchParams();
@@ -220,9 +228,9 @@ export function DevicePage() {
   const links = p.type === 'rack' ? [undefined, undefined, undefined, link.rack(project.id, p.rack_id)] : p.type === 'room' ? [undefined, undefined, link.room(project.id, p.room_id)] : [];
   return (
     <div>
-      <Crumbs path={d.path} links={links} />
+      <Crumbs path={d.path} links={links} trail={d.trail} site={d.site} last={d.name} />
       <PageHeader
-        title={<><span className="mono">{d.code}</span>{d.name && <span className="title-name"> {d.name}</span>}</>}
+        title={d.name ? <>{d.name}<span className="title-code">{d.code}</span></> : <span className="mono">{d.code}</span>}
         subtitle={<>{d.device_type.label} · <Badge tone={statusTone(d.status)}>{d.status}</Badge></>}
         actions={
           <>
@@ -237,14 +245,14 @@ export function DevicePage() {
           </>
         }
       />
-      {p.type === 'unplaced' && d.can_edit && (
+      {p.type === 'unplaced' && !d.site && d.can_edit && (
         <div className="notice row mb" role="status">
           <ArrowDownToLine size={16} />
           <span>
-            <strong>Not placed yet.</strong> Put it in a rack or a room so it shows up there (and can be cabled).
+            <strong>No site yet.</strong> Choose the site it belongs to, or put it in a rack.
           </span>
           <span className="grow" />
-          <Button variant="primary" onClick={() => setModal('place')}>Place it</Button>
+          <Button variant="primary" onClick={() => setModal('move')}>Choose</Button>
         </div>
       )}
       <Tabs
@@ -267,7 +275,9 @@ export function DevicePage() {
             <Card title="Details">
               <KeyValues
                 rows={[
-                  ['Where', <PlacementText d={d} projectId={project.id} />],
+                  ['Site', d.site && <Link to={link.site(project.id, d.site.id)}>{d.site.name}</Link>],
+                  ['Rack or building', d.placement.type === 'unplaced' ? (d.can_edit ? <Button variant="ghost" icon={<ArrowDownToLine size={14} />} onClick={() => setModal('place')}>Put it in a rack</Button> : null) : <PlacementText d={d} projectId={project.id} />],
+                  ['IP address', d.ip && <span className="mono">{d.ip}</span>],
                   ['Model', [d.manufacturer, d.model].filter(Boolean).join(' ')],
                   ['Height', d.u_height != null ? `${d.u_height}U` : null],
                   ['Serial number', d.serial_number && <span className="mono">{d.serial_number}</span>],
@@ -294,7 +304,7 @@ export function DevicePage() {
                   ['Purchased', d.purchase_date],
                   ['Warranty until', d.warranty_expiry],
                   ['In service since', d.in_service_date],
-                  ['Source', d.source !== 'manual' && (d.external_url ? <a href={d.external_url} target="_blank" rel="noreferrer">{d.source} <ExternalLink size={12} /></a> : d.source)],
+                  ['Source', d.source === 'manual' ? null : (d.external_url ? <a href={d.external_url} target="_blank" rel="noreferrer">{d.source} <ExternalLink size={12} /></a> : d.source)],
                   ['Notes', d.notes && <span className="pre">{d.notes}</span>],
                 ]}
               />
@@ -316,7 +326,7 @@ export function DevicePage() {
           </>
         )}
         {tab === 'ports' && <PortsPanel projectId={project.id} deviceId={d.id} canEdit={!!d.can_edit && d.placement.type !== 'unplaced'} />}
-        {tab === 'ports' && d.placement.type === 'unplaced' && <p className="small muted">Unplaced devices can't be cabled; move it into a rack or room first.</p>}
+        {tab === 'ports' && d.placement.type === 'unplaced' && <p className="small muted">Cables are drawn between devices in a building; put it in a rack (or a building) first.</p>}
         {tab === 'power' && <DevicePowerPanel projectId={project.id} deviceId={d.id} typeKey={d.device_type.key} canEdit={!!d.can_edit} />}
         {tab === 'addresses' && <DeviceAddresses projectId={project.id} deviceId={d.id} />}
       </div>
@@ -334,8 +344,8 @@ export function DevicePage() {
           devices={d.on_tray?.length ?? 0}
           onClose={() => setModal(null)}
           onDone={() => {
-            toast.ok(`Deleted ${d.code}`);
-            nav(link.devices(project.id));
+            toast.ok(`Deleted ${d.name ?? d.code}`);
+            goBack(d.site ? link.site(project.id, d.site.id) : link.devices(project.id));
           }}
         />
       )}

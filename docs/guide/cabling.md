@@ -64,6 +64,6 @@ print before rearranging a rack.
 
 - Within the same floor, cables stay.
 - Moving to another floor removes cables to things that don't move with it.
-- Unplaced devices can't be cabled.
+- Devices that aren't in a building (just at a site) can't be cabled.
 
 Every removed cable is listed in the change history (**Activity**).

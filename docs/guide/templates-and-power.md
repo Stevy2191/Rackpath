@@ -39,7 +39,7 @@ Rackpath shows exactly what will happen to each device:
 
 - ports that stay keep their cables, VLANs and addresses;
 - ports that disappear are deleted, with their cables;
-- a device that no longer fits its rack moves to Unplaced.
+- a device that no longer fits its rack leaves it (it stays at its site).
 
 If anything would be removed, you type the template's name to confirm. Ports
 added to a device by hand are never touched.

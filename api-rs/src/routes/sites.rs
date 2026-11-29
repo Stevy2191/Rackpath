@@ -68,6 +68,37 @@ async fn load_site(conn: &mut SqliteConnection, id: i64) -> AppResult<Site> {
     .ok_or(AppError::NotFound)
 }
 
+/// The building and site something sits in, for breadcrumbs:
+/// `{"building": {id, code, name} | null, "site": {id, name} | null}`.
+/// `kind` is a search-entry kind (location, floor, room, rack, device).
+pub async fn trail(conn: &mut SqliteConnection, kind: &str, id: i64) -> AppResult<Value> {
+    #[derive(FromRow)]
+    struct Row {
+        building_id: i64,
+        code: String,
+        name: Option<String>,
+        site_id: Option<i64>,
+        site_name: Option<String>,
+    }
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT l.id AS building_id, l.code, l.name, s.id AS site_id, s.name AS site_name FROM search_entries e
+         JOIN locations l ON l.id = COALESCE(e.location_id, CASE WHEN e.kind = 'location' THEN e.ref_id END)
+         LEFT JOIN sites s ON s.id = l.site_id
+         WHERE e.kind = ? AND e.ref_id = ?",
+    )
+    .bind(kind)
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
+    Ok(match row {
+        Some(r) => json!({
+            "building": { "id": r.building_id, "code": r.code, "name": r.name },
+            "site": r.site_id.map(|sid| json!({ "id": sid, "name": r.site_name })),
+        }),
+        None => json!({ "building": null, "site": null }),
+    })
+}
+
 /// Checks that a site exists in the project; returns its name.
 pub async fn check_site(
     conn: &mut SqliteConnection,

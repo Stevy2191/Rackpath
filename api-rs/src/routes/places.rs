@@ -432,6 +432,7 @@ pub async fn get_location(
     let mut v = serde_json::to_value(&location).unwrap_or_default();
     v["path"] = json!(placed.path);
     v["floors"] = json!(floors);
+    v["trail"] = super::sites::trail(&mut conn, "location", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }
@@ -705,6 +706,7 @@ pub async fn get_floor(
         .unwrap_or_default();
     v["racks"] = json!(racks);
     v["devices"] = json!(devices);
+    v["trail"] = super::sites::trail(&mut conn, "floor", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }
@@ -976,6 +978,7 @@ pub async fn get_room(
     v["path"] = json!(placed.path);
     v["racks"] = json!(super::racks::racks_where(&mut conn, "room", id).await?);
     v["devices"] = json!(super::devices::room_devices(&mut conn, id).await?);
+    v["trail"] = super::sites::trail(&mut conn, "room", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }

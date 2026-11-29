@@ -69,7 +69,7 @@ export function RoomPage() {
   const total = devices.length + racks.reduce((n, k) => n + k.device_count, 0);
   return (
     <div>
-      <Crumbs path={r.path} links={[undefined, link.floor(project.id, r.floor_id)]} />
+      <Crumbs path={r.path} links={[undefined, link.floor(project.id, r.floor_id)]} trail={r.trail} last={r.name} />
       <PageHeader
         title={<><span className="mono">{r.code}</span>{r.name && <span className="title-name"> {r.name}</span>} {r.is_default && <Badge>default room</Badge>}</>}
         actions={
@@ -105,7 +105,7 @@ export function RoomPage() {
           r.can_edit && (
             <>
               <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal('device')}>Add device</Button>
-              <Button variant="ghost" icon={<ArrowDownToLine size={15} />} onClick={() => setModal('place')}>Place from Unplaced</Button>
+              <Button variant="ghost" icon={<ArrowDownToLine size={15} />} onClick={() => setModal('place')}>Bring one in from the site</Button>
             </>
           )
         }

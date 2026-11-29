@@ -1,8 +1,8 @@
 // Shared bits for the location → floor → room → rack pages.
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api';
-import type { DeviceType, TemplateSummary } from '../../types';
+import type { DeviceType, TemplateSummary, Trail } from '../../types';
 import { Checkbox, FormModal, TextField, useLoad } from '../../ui';
 
 /** A code from a name, as Rackpath suggests it: "Living room" → LIVING-ROOM
@@ -37,18 +37,53 @@ export function prettyPath(path: string): string {
     .join(' / ');
 }
 
-/** Breadcrumbs from a server path ("PROJ/LOC/FL/ROOM"), linking the
- * segments whose pages are known. The first segment (project) is skipped. */
-export function Crumbs({ path, links }: { path?: string; links: (string | undefined)[] }) {
+/** Breadcrumbs: Sites / the site / the building / … from a server path
+ * ("PROJ/LOC/FL/ROOM"), linking the segments whose pages are known. The
+ * first segment (project) is skipped; the building shows its name. */
+export function Crumbs({
+  path,
+  links,
+  trail,
+  site,
+  last,
+}: {
+  path?: string;
+  links: (string | undefined)[];
+  trail?: Trail;
+  /** For a device that isn't in a building. */
+  site?: { id: number; name: string } | null;
+  /** The page's own name, shown instead of its code. */
+  last?: string | null;
+}) {
+  const projectId = window.location.pathname.match(/^\/p\/(\d+)/)?.[1];
   if (!path) return null;
   const parts = path.split('/').slice(1);
-  const shown = visibleParts(parts);
+  const building = trail?.building;
+  // Not in a building: just the site and the thing itself.
+  const known = trail !== undefined || site !== undefined;
+  const shown = building || !known ? visibleParts(parts) : [{ part: parts[parts.length - 1], index: parts.length - 1 }];
+  const theSite = trail?.site ?? site;
+  const label = (part: string, index: number) =>
+    index === 0 && building?.name ? building.name : index === parts.length - 1 && last ? last : part;
+  const href = (index: number) => links[index] ?? (index === 0 && building && projectId ? `/p/${projectId}/locations/${building.id}` : undefined);
   return (
     <nav className="crumbs" aria-label="Breadcrumbs">
+      {projectId && known && (
+        <span>
+          <Link to={`/p/${projectId}/sites`}>Sites</Link>
+          <span aria-hidden> / </span>
+        </span>
+      )}
+      {theSite && projectId && (
+        <span>
+          <Link to={`/p/${projectId}/sites/${theSite.id}`}>{theSite.name}</Link>
+          <span aria-hidden> / </span>
+        </span>
+      )}
       {shown.map(({ part, index }, i) => (
         <span key={index}>
           {i > 0 && <span aria-hidden> / </span>}
-          {links[index] && index < parts.length - 1 ? <Link to={links[index]!}>{part}</Link> : <span>{part}</span>}
+          {href(index) && index < parts.length - 1 ? <Link to={href(index)!}>{label(part, index)}</Link> : <span>{label(part, index)}</span>}
         </span>
       ))}
     </nav>
@@ -161,11 +196,34 @@ export function DeleteModal({
     >
       <p>
         This deletes the {kind} and everything in it.
-        {devices > 0 && ` It holds ${devices} device(s); they move to the Unplaced list unless you delete them too.`}
+        {devices > 0 && ` It holds ${devices} device(s); they stay at the site, outside any rack, unless you delete them too.`}
       </p>
       {devices > 0 && <Checkbox label="Delete the devices too" checked={deleteDevices} onChange={setDeleteDevices} />}
       <TextField label={`Type ${code} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
     </FormModal>
+  );
+}
+
+/** After deleting (or leaving) something: back to the page you came from,
+ * e.g. the rack, or `fallback` when there's no earlier page in this tab. */
+export function useGoBack() {
+  const nav = useNavigate();
+  return (fallback: string) => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) nav(-1);
+    else nav(fallback, { replace: true });
+  };
+}
+
+/** A device's name, with its code in small print (the name is what people
+ * know it by). Devices without a name show the code. */
+export function NameWithCode({ name, code }: { name: string | null; code: string }) {
+  return name ? (
+    <span className="name-code">
+      <span>{name}</span> <span className="code-tag">{code}</span>
+    </span>
+  ) : (
+    <span className="mono">{code}</span>
   );
 }
 

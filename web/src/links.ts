@@ -3,7 +3,9 @@ import type { SearchHit } from './types';
 
 export const link = {
   project: (p: number) => `/p/${p}`,
-  locations: (p: number) => `/p/${p}/locations`,
+  sites: (p: number) => `/p/${p}/sites`,
+  site: (p: number, id: number, tab?: 'buildings' | 'network') => `/p/${p}/sites/${id}${tab ? `?tab=${tab}` : ''}`,
+  locations: (p: number) => `/p/${p}/sites`,
   location: (p: number, id: number) => `/p/${p}/locations/${id}`,
   floor: (p: number, id: number) => `/p/${p}/floors/${id}`,
   room: (p: number, id: number) => `/p/${p}/rooms/${id}`,

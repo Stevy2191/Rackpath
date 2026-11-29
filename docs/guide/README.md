@@ -10,7 +10,7 @@ something up.
    ports, and the first sign-in.
 2. [First steps](first-steps.md): your password, two-factor sign-in, your
    first project, and how codes work.
-3. [Places, racks and devices](places-and-devices.md): sites, locations,
+3. [Sites, racks and devices](places-and-devices.md): sites, buildings,
    floors, rooms, floor plans, racks and the devices in them.
 
 ## Documenting the network

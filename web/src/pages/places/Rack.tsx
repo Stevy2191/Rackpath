@@ -1,7 +1,7 @@
 // A rack: front and rear elevations in half-U steps, zero-U devices at the
 // sides, and devices added by clicking a free U or moved by dragging.
 import { useEffect, useState, type DragEvent } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDownToLine, MoveRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
@@ -11,7 +11,7 @@ import { Badge, Button, Card, ErrorBox, FormModal, Modal, PageHeader, SelectFiel
 import { DeviceForm, MoveDevice } from '../devices/DeviceForm';
 import { PortsPanel } from '../cabling/PortsPanel';
 import { RackPowerPanel } from '../power/Power';
-import { Crumbs, DeleteModal, KeyValues, num, useForm } from './common';
+import { Crumbs, DeleteModal, KeyValues, NameWithCode, num, useForm, useGoBack } from './common';
 import { MoveRack } from './Move';
 import { BomButton, ReportButton } from '../Exports';
 import { PlaceInRack, PlaceOnShelf, saveShelfOrder, useUnplaced, type RoomChoice } from './Quick';
@@ -109,8 +109,8 @@ type RackSlot = Extract<Placement, { type: 'rack' }>;
 export function RackPage() {
   const { project } = useProject();
   const { id } = useParams();
-  const nav = useNavigate();
   const toast = useToast();
+  const goBack = useGoBack();
   const rack = useLoad(() => api.get<Rack>(`/api/racks/${id}`), [id]);
   const [face, setFace] = useState<Face>('front');
   const [params, setParams] = useSearchParams();
@@ -145,9 +145,9 @@ export function RackPage() {
 
   return (
     <div>
-      <Crumbs path={r.path} links={[undefined, undefined, link.room(project.id, r.room_id)]} />
+      <Crumbs path={r.path} links={[undefined, undefined, link.room(project.id, r.room_id)]} trail={r.trail} last={r.name} />
       <PageHeader
-        title={<><span className="mono">{r.code}</span>{r.name && <span className="title-name"> {r.name}</span>}</>}
+        title={<NameWithCode name={r.name} code={r.code} />}
         subtitle={[`${r.u_height}U`, r.width.replace('in', ' inch'), RACK_TYPE_LABEL[r.rack_type] ?? r.rack_type, [r.manufacturer, r.model].filter(Boolean).join(' '), r.depth_mm ? `${r.depth_mm} mm deep` : null]
           .filter(Boolean)
           .join(' · ')}
@@ -160,7 +160,7 @@ export function RackPage() {
                 <Button variant="primary" icon={<Plus size={15} />} onClick={() => setModal({ type: 'add', u: null })}>Add device</Button>
                 {waiting > 0 && (
                   <Button icon={<ArrowDownToLine size={15} />} onClick={() => setModal({ type: 'place', u: null })}>
-                    Place a device ({waiting} unplaced)
+                    Bring in a device ({waiting} not in a rack)
                   </Button>
                 )}
                 <Button icon={<Pencil size={15} />} onClick={() => setModal({ type: 'edit' })}>Edit</Button>
@@ -229,7 +229,7 @@ export function RackPage() {
         </div>
         <aside className="stack">
           {sel ? (
-            <Card title={`${sel.code}${sel.name ? ` · ${sel.name}` : ''}`}>
+            <Card title={<NameWithCode name={sel.name} code={sel.code} />}>
               <div className="stack">
                 <KeyValues
                   rows={[
@@ -275,7 +275,7 @@ export function RackPage() {
                   ['Notes', r.notes && <span className="pre">{r.notes}</span>],
                 ]}
               />
-              {edit && <p className="small muted">Click a free U to add a device there{waiting > 0 ? ' or place one from Unplaced' : ''}; drag a device to move it.</p>}
+              {edit && <p className="small muted">Click a free U to add a device there{waiting > 0 ? ' or bring in one that isn\'t in a rack yet' : ''}; drag a device to move it.</p>}
             </Card>
           )}
         </aside>
@@ -313,7 +313,7 @@ export function RackPage() {
             <p className="small muted">What goes at U{uLabel(r, modal.u)}?</p>
             <Button variant="primary" icon={<Plus size={15} />} onClick={() => setModal({ type: 'add', u: modal.u })}>A new device</Button>
             <Button icon={<ArrowDownToLine size={15} />} onClick={() => setModal({ type: 'place', u: modal.u })}>
-              A device from Unplaced ({waiting})
+              A device that isn't in a rack yet ({waiting})
             </Button>
           </div>
         </Modal>
@@ -361,8 +361,8 @@ export function RackPage() {
           devices={devices.length}
           onClose={() => setModal(null)}
           onDone={() => {
-            toast.ok(`Deleted ${r.code}`);
-            nav(link.room(project.id, r.room_id));
+            toast.ok(`Deleted ${r.name || r.code}`);
+            goBack(link.room(project.id, r.room_id));
           }}
         />
       )}
@@ -414,7 +414,7 @@ export function ShelfPanel({
         <ol className="small">
           {sorted.map((d) => (
             <li key={d.id}>
-              <Link to={link.device(projectId, d.id)} className="mono">{d.code}</Link> {d.name}
+              <Link to={link.device(projectId, d.id)}><NameWithCode name={d.name} code={d.code} /></Link>
             </li>
           ))}
         </ol>
@@ -422,7 +422,7 @@ export function ShelfPanel({
       {canEdit && (
         <div className="row">
           <Button variant="ghost" icon={<Plus size={14} />} onClick={onAdd}>Add on shelf</Button>
-          {waiting && <Button variant="ghost" icon={<ArrowDownToLine size={14} />} onClick={onPlace}>Place from Unplaced</Button>}
+          {waiting && <Button variant="ghost" icon={<ArrowDownToLine size={14} />} onClick={onPlace}>Bring one in</Button>}
         </div>
       )}
       {canEdit && sorted.length > 1 && <p className="small muted">Drag them in the drawing to change the order.</p>}
@@ -553,8 +553,8 @@ export function Elevation({
               if (kids.length === 0) {
                 return (
                   <>
-                    <span className="mono">{d.code}</span>
-                    {h >= 1 && <span className="rack-device-name">{d.name ?? d.model ?? d.device_type.label}</span>}
+                    <strong className="rack-device-title">{d.name ?? d.code}</strong>
+                    {h >= 1 && <span className="rack-device-name">{d.name ? d.code : (d.model ?? d.device_type.label)}</span>}
                   </>
                 );
               }
@@ -594,8 +594,7 @@ export function Elevation({
                         onSelect(k.id);
                       }}
                     >
-                      <span className="mono">{k.code}</span>
-                      <span className="rack-device-name">{k.name ?? ''}</span>
+                      <strong className="rack-device-title">{k.name ?? k.code}</strong>
                     </button>
                   ))}
                 </div>

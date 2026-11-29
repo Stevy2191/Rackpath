@@ -90,6 +90,11 @@ pub struct DeviceRow {
     /// The site it belongs to: its building's, or its own when it isn't in one.
     pub site_id: Option<i64>,
     pub site_name: Option<String>,
+    /// Its main IP address (primary first, then the lowest).
+    pub ip: Option<String>,
+    /// Names of its building and rack, for display.
+    pub building_name: Option<String>,
+    pub rack_name: Option<String>,
 }
 
 macro_rules! device_select {
@@ -102,7 +107,10 @@ macro_rules! device_select {
          d.template_id, d.template_version, d.source_integration_id, d.missing_from_source_at, d.external_url, \
          (SELECT json_group_array(json_object('id', t.id, 'name', t.name, 'color', t.color)) FROM device_tags x \
           JOIN tags t ON t.id = x.tag_id WHERE x.device_id = d.id) AS tags, d.created_at, d.updated_at, s.path, s.location_id, s.floor_id, \
-         COALESCE(sl.site_id, d.site_id) AS site_id, st.name AS site_name \
+         COALESCE(sl.site_id, d.site_id) AS site_id, st.name AS site_name, \
+         (SELECT a.address FROM ip_addresses a WHERE a.device_id = d.id \
+          ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip, \
+         sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name \
          FROM devices d JOIN device_types dt ON dt.id = d.device_type_id \
          JOIN search_entries s ON s.kind = 'device' AND s.ref_id = d.id \
          LEFT JOIN locations sl ON sl.id = s.location_id \
@@ -132,6 +140,8 @@ impl DeviceRow {
             "device_type": { "id": self.device_type_id, "key": self.type_key, "label": self.type_label, "prefix": self.type_prefix },
             "placement": self.placement(),
             "site": self.site_id.map(|id| json!({ "id": id, "name": self.site_name })),
+            "ip": self.ip,
+            "building_name": self.building_name, "rack_name": self.rack_name,
             "u_height": self.u_height_half.map(|h| h as f64 / 2.0), "depth": self.depth,
             "manufacturer": self.manufacturer, "model": self.model, "serial_number": self.serial_number,
             "asset_tag": self.asset_tag, "purchase_date": self.purchase_date, "warranty_expiry": self.warranty_expiry,
@@ -152,6 +162,9 @@ impl DeviceRow {
         if let Some(o) = v.as_object_mut() {
             o.remove("updated_at");
             o.remove("created_at");
+            o.remove("ip");
+            o.remove("building_name");
+            o.remove("rack_name");
             o.remove("device_type");
             o.insert("device_type".into(), json!(self.type_key));
         }
@@ -312,6 +325,7 @@ pub async fn get_one(
         v["on_tray"] = json!(children.iter().map(DeviceRow::to_json).collect::<Vec<_>>());
     }
     v["power"] = json!(super::power::load_device_power(&mut conn, id).await?);
+    v["trail"] = super::sites::trail(&mut conn, "device", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
 }

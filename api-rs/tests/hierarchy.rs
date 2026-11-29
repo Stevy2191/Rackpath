@@ -1962,4 +1962,13 @@ async fn upgrade_sorts_buildings_and_devices_into_sites() {
         "Home",
         "not in a building: the project's main site"
     );
+    let label: Option<String> = sqlx::query_scalar("SELECT site FROM locations WHERE id = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        label.as_deref(),
+        Some("Home"),
+        "the building shows its site's name"
+    );
 }

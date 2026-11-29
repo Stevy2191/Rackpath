@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDownToLine, Building2, MoveRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
 import type { Floor, Location } from '../../types';
-import { Button, Card, Empty, ErrorBox, FormModal, PageHeader, Spinner, Table, TextArea, TextField, useLoad, useToast } from '../../ui';
-import { Crumbs, DeleteModal, KeyValues, NameAndCode, useForm } from './common';
+import { Button, Card, Empty, ErrorBox, FormModal, PageHeader, SelectField, Spinner, Table, Tabs, TextArea, TextField, useLoad, useToast } from '../../ui';
+import { Crumbs, DeleteModal, KeyValues, NameAndCode, NameWithCode, useForm, useGoBack } from './common';
+import { useSites } from './Sites';
 import { MoveLocation } from './Move';
 import { AddRackButton, PlaceInRoom } from './Quick';
 import { RackRow } from './RackRow';
@@ -89,18 +90,21 @@ const LOCATION_FIELDS = [
   'code', 'name', 'address_street', 'address_city', 'address_state', 'address_postcode', 'address_country',
   'contact_name', 'contact_phone', 'contact_email',
   'isp_primary_name', 'isp_primary_circuit', 'isp_primary_contact',
-  'isp_secondary_name', 'isp_secondary_circuit', 'isp_secondary_contact', 'notes', 'site',
+  'isp_secondary_name', 'isp_secondary_circuit', 'isp_secondary_contact', 'notes',
 ] as const;
 
 export function LocationForm({
   projectId,
   existing,
+  siteId,
   intro,
   onClose,
   onSaved,
 }: {
   projectId: number;
   existing?: Location;
+  /** The site a new building goes in. */
+  siteId?: number;
   /** A line above the form, e.g. why a location is needed now. */
   intro?: string;
   onClose: () => void;
@@ -109,20 +113,22 @@ export function LocationForm({
 }) {
   const init = Object.fromEntries(LOCATION_FIELDS.map((k) => [k, (existing?.[k] as string | null) ?? ''])) as Record<(typeof LOCATION_FIELDS)[number], string>;
   const f = useForm(init);
-  // Sites already used in the project, offered as suggestions so a campus's
-  // buildings end up under one spelling.
-  const all = useLoad(() => api.get<Location[]>(`/api/projects/${projectId}/locations`), [projectId]);
-  const sites = [...new Set((all.data ?? []).map((l) => l.site).filter((s): s is string => !!s))];
-  const hasDetails = LOCATION_FIELDS.some((k) => !['code', 'name', 'site'].includes(k) && !!existing?.[k]);
+  const sites = useSites(projectId);
+  const [site, setSite] = useState(String(siteId ?? existing?.site_id ?? ''));
+  const siteList = sites.data ?? [];
+  // A new building goes in the only site there is.
+  const chosen = site || (!existing && siteList.length === 1 ? String(siteList[0].id) : '');
+  const hasDetails = LOCATION_FIELDS.some((k) => !['code', 'name'].includes(k) && !!existing?.[k]);
   return (
     <FormModal
-      title={existing ? `Edit ${existing.code}` : 'Add location'}
+      title={existing ? `Edit ${existing.name || existing.code}` : 'Add building'}
       wide
       onClose={onClose}
       onSubmit={async () => {
+        const body = { ...f.values, site_id: chosen ? Number(chosen) : null };
         const saved = existing
-          ? await api.patch<Location>(`/api/locations/${existing.id}`, f.values)
-          : await api.post<Location>(`/api/projects/${projectId}/locations`, f.values);
+          ? await api.patch<Location>(`/api/locations/${existing.id}`, body)
+          : await api.post<Location>(`/api/projects/${projectId}/locations`, body);
         if (onSaved(saved) === false) return false;
       }}
     >
@@ -138,18 +144,14 @@ export function LocationForm({
         nameHint="A building: your house, an office, a data centre"
         codeHint="Short and unique, e.g. HQ; filled in from the name"
       />
-      <TextField
-        label="Site"
-        maxLength={100}
-        list="location-sites"
-        hint="Optional. Buildings with the same site are grouped together, e.g. the buildings of one campus."
-        {...f.bind('site')}
-      />
-      <datalist id="location-sites">
-        {sites.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
+      {(siteList.length > 1 || existing) && (
+        <SelectField
+          label="Site"
+          value={chosen}
+          onChange={(e) => setSite(e.target.value)}
+          options={[{ value: '', label: 'No site' }, ...siteList.map((s) => ({ value: String(s.id), label: s.name }))]}
+        />
+      )}
       <details className="more" open={hasDetails}>
         <summary>More details (optional): address, site contact, internet circuits, notes</summary>
       <h4 className="form-section">Address</h4>
@@ -187,11 +189,15 @@ export function LocationForm({
   );
 }
 
+type BuildingTab = 'racks' | 'other' | 'floors';
+
 export function LocationPage() {
   const { project } = useProject();
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const goBack = useGoBack();
+  const [params, setParams] = useSearchParams();
   const loc = useLoad(() => api.get<Location>(`/api/locations/${id}`), [id]);
   const [modal, setModal] = useState<'edit' | 'delete' | 'floor' | 'move' | null>(null);
   if (loc.error) return <ErrorBox error={loc.error} onRetry={loc.reload} />;
@@ -199,14 +205,17 @@ export function LocationPage() {
   const l = loc.data;
   const devices = l.floors?.reduce((n, f) => n + f.devices, 0) ?? 0;
   const addr = [l.address_street, l.address_city, l.address_state, l.address_postcode, l.address_country].filter(Boolean).join(', ');
-  // One floor and no rooms drawn: skip the floor and room pages and show the
-  // racks and devices here. Floors and rooms show up once they're used.
+  // One floor and no rooms drawn: racks and devices show right here. Floors
+  // and rooms are on their own tab, for buildings that need them.
   const simple = l.floors?.length === 1 && l.floors[0].rooms <= 1;
+  const tab = (['racks', 'other', 'floors'].includes(params.get('tab') ?? '') ? params.get('tab') : simple ? 'racks' : 'floors') as BuildingTab;
+  const racks = l.floors?.reduce((n, f) => n + f.racks, 0) ?? 0;
   return (
     <div>
-      <Crumbs path={l.path} links={[]} />
+      <Crumbs path={l.path} links={[]} trail={l.trail} />
       <PageHeader
-        title={<><span className="mono">{l.code}</span>{l.name && <span className="title-name"> {l.name}</span>}</>}
+        title={<NameWithCode name={l.name} code={l.code} />}
+        subtitle={addr || undefined}
         actions={
           <>
             <ReportButton type="location" id={l.id} />
@@ -220,49 +229,61 @@ export function LocationPage() {
           </>
         }
       />
-      {simple && l.floors && <SimpleSite floorId={l.floors[0].id} locationId={l.id} canEdit={!!l.can_edit} />}
-      <div className="grid-2">
-        <Card
-          title={simple ? 'Floors and rooms' : 'Floors'}
-          actions={l.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal('floor')}>Add floor</Button>}
-        >
-          {simple && (
-            <p className="small muted">
-              Everything is on one floor. Open it to upload a floor plan and draw rooms, or add a floor, when you need them.
-            </p>
-          )}
-          {l.floors && l.floors.length > 0 ? (
-            <ul className="list">
-              {l.floors.map((f) => (
-                <li key={f.id}>
-                  <Link to={link.floor(project.id, f.id)} className="row">
-                    <Building2 size={15} />
-                    <strong className="mono">{f.code}</strong>
-                    <span>{f.name}</span>
-                    <span className="grow" />
-                    <span className="small muted">
-                      level {f.level} · {f.rooms} room(s) · {f.racks} rack(s) · {f.devices} device(s)
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty title="No floors yet" />
-          )}
-        </Card>
-        <Card title="Details">
-          <KeyValues
-            rows={[
-              ['Site', l.site],
-              ['Address', addr],
-              ['Contact', [l.contact_name, l.contact_phone, l.contact_email].filter(Boolean).join(' · ')],
-              ['Primary ISP', [l.isp_primary_name, l.isp_primary_circuit, l.isp_primary_contact].filter(Boolean).join(' · ')],
-              ['Secondary ISP', [l.isp_secondary_name, l.isp_secondary_circuit, l.isp_secondary_contact].filter(Boolean).join(' · ')],
-              ['Notes', l.notes && <span className="pre">{l.notes}</span>],
-            ]}
-          />
-        </Card>
+      <Tabs
+        tabs={[
+          ...(simple ? [{ id: 'racks' as const, label: `Racks (${racks})` }, { id: 'other' as const, label: 'Not in a rack' }] : []),
+          { id: 'floors' as const, label: simple ? 'Floors and rooms (optional)' : `Floors (${l.floors?.length ?? 0})` },
+        ]}
+        value={tab}
+        onChange={(t) => setParams(t === (simple ? 'racks' : 'floors') ? {} : { tab: t }, { replace: true })}
+      />
+      <div className="tab-panel">
+        {simple && l.floors && tab !== 'floors' && <SimpleSite floorId={l.floors[0].id} locationId={l.id} canEdit={!!l.can_edit} part={tab === 'other' ? 'other' : 'racks'} />}
+        {tab === 'floors' && (
+          <div className="grid-2">
+            <Card
+              title="Floors"
+              actions={l.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal('floor')}>Add floor</Button>}
+            >
+              {simple && (
+                <p className="small muted">
+                  Everything is on one floor, so you don't need this. Open the floor to upload a floor plan and draw rooms, or add a floor, when you need them.
+                </p>
+              )}
+              {l.floors && l.floors.length > 0 ? (
+                <ul className="list">
+                  {l.floors.map((f) => (
+                    <li key={f.id}>
+                      <Link to={link.floor(project.id, f.id)} className="row">
+                        <Building2 size={15} />
+                        <strong className="mono">{f.code}</strong>
+                        <span>{f.name}</span>
+                        <span className="grow" />
+                        <span className="small muted">
+                          level {f.level} · {f.rooms} room(s) · {f.racks} rack(s) · {f.devices} device(s)
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <Empty title="No floors yet" />
+              )}
+            </Card>
+            <Card title="Details">
+              <KeyValues
+                rows={[
+                  ['Site', l.trail?.site && <Link to={link.site(project.id, l.trail.site.id)}>{l.trail.site.name}</Link>],
+                  ['Address', addr],
+                  ['Contact', [l.contact_name, l.contact_phone, l.contact_email].filter(Boolean).join(' · ')],
+                  ['Primary ISP', [l.isp_primary_name, l.isp_primary_circuit, l.isp_primary_contact].filter(Boolean).join(' · ')],
+                  ['Secondary ISP', [l.isp_secondary_name, l.isp_secondary_circuit, l.isp_secondary_contact].filter(Boolean).join(' · ')],
+                  ['Notes', l.notes && <span className="pre">{l.notes}</span>],
+                ]}
+              />
+            </Card>
+          </div>
+        )}
       </div>
       {modal === 'move' && (
         <MoveLocation
@@ -285,14 +306,14 @@ export function LocationPage() {
       )}
       {modal === 'delete' && (
         <DeleteModal
-          kind="location"
+          kind="building"
           code={l.code}
           url={`/api/locations/${l.id}`}
           devices={devices}
           onClose={() => setModal(null)}
           onDone={() => {
-            toast.ok(`Deleted ${l.code}`);
-            nav(link.locations(project.id));
+            toast.ok(`Deleted ${l.name || l.code}`);
+            goBack(l.site_id ? link.site(project.id, l.site_id) : link.sites(project.id));
           }}
         />
       )}
@@ -300,8 +321,8 @@ export function LocationPage() {
   );
 }
 
-/** A one-floor location's racks and devices, shown on the location page. */
-function SimpleSite({ floorId, locationId, canEdit }: { floorId: number; locationId: number; canEdit: boolean }) {
+/** A one-floor building's racks, or its devices that aren't in a rack. */
+function SimpleSite({ floorId, locationId, canEdit, part }: { floorId: number; locationId: number; canEdit: boolean; part: 'racks' | 'other' }) {
   const { project } = useProject();
   const nav = useNavigate();
   const floor = useLoad(() => api.get<Floor>(`/api/floors/${floorId}`), [floorId]);
@@ -313,42 +334,44 @@ function SimpleSite({ floorId, locationId, canEdit }: { floorId: number; locatio
   const room = f.rooms?.find((r) => r.is_default) ?? f.rooms?.[0];
   return (
     <div className="stack mb">
-      <Card title="Racks" actions={canEdit && <AddRackButton projectId={project.id} locationId={locationId} variant="ghost" />}>
-        {racks.length === 0 ? (
-          <Empty title="No racks yet">{canEdit ? 'Add one, then put devices in it.' : null}</Empty>
-        ) : (
-          <RackRow projectId={project.id} racks={racks} canEdit={canEdit} onChanged={floor.reload} />
-        )}
-      </Card>
-      <Card
-        title="Devices not in a rack"
-        actions={
-          canEdit &&
-          room && (
-            <>
-              <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal('device')}>Add</Button>
-              <Button variant="ghost" icon={<ArrowDownToLine size={15} />} onClick={() => setModal('place')}>Place from Unplaced</Button>
-            </>
-          )
-        }
-      >
-        {devices.length === 0 ? (
-          <p className="small muted">Access points, printers, desktops and other things that don't go in a rack.</p>
-        ) : (
-          <ul className="list">
-            {devices.map((d) => (
-              <li key={d.id}>
-                <Link to={link.device(project.id, d.id)} className="row">
-                  <strong className="mono">{d.code}</strong>
-                  <span>{d.name}</span>
-                  <span className="grow" />
-                  <span className="small muted">{d.device_type.label}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {part === 'racks' ? (
+        <Card title="Racks side by side" actions={canEdit && <AddRackButton projectId={project.id} locationId={locationId} variant="ghost" />}>
+          {racks.length === 0 ? (
+            <Empty title="No racks yet">{canEdit ? 'Add one, then put devices in it.' : null}</Empty>
+          ) : (
+            <RackRow projectId={project.id} racks={racks} canEdit={canEdit} onChanged={floor.reload} />
+          )}
+        </Card>
+      ) : (
+        <Card
+          title="In the building, not in a rack"
+          actions={
+            canEdit &&
+            room && (
+              <>
+                <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal('device')}>Add</Button>
+                <Button variant="ghost" icon={<ArrowDownToLine size={15} />} onClick={() => setModal('place')}>Bring one in from the site</Button>
+              </>
+            )
+          }
+        >
+          {devices.length === 0 ? (
+            <p className="small muted">Access points, printers, desktops and other things in this building that don't go in a rack. Optional: devices can just belong to the site.</p>
+          ) : (
+            <ul className="list">
+              {devices.map((d) => (
+                <li key={d.id}>
+                  <Link to={link.device(project.id, d.id)} className="row">
+                    <NameWithCode name={d.name} code={d.code} />
+                    <span className="grow" />
+                    <span className="small muted">{d.device_type.label}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
       {modal === 'device' && room && (
         <DeviceForm
           projectId={project.id}
