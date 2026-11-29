@@ -377,6 +377,18 @@ const ROLES: &[&str] = &[
     "other",
 ];
 
+impl PrefixFields {
+    /// A new prefix for a VLAN, as a site adds it.
+    pub fn for_vlan(cidr: String, vlan_id: i64, description: Option<String>) -> PrefixFields {
+        PrefixFields {
+            cidr: Some(cidr),
+            vlan_id: Some(Some(vlan_id)),
+            description,
+            ..PrefixFields::default()
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 pub struct PrefixFields {
     cidr: Option<String>,
@@ -537,6 +549,21 @@ pub async fn list_prefixes(
     Query(q): Query<PrefixQuery>,
 ) -> AppResult<Json<Value>> {
     require(&current, Action::Read, &Chain::project(project_id))?;
+    let mut conn = state.pool.acquire().await?;
+    let out = prefix_tree(&mut conn, project_id, q.space_id).await?;
+    Ok(Json(json!({
+        "prefixes": out,
+        "can_edit": current.principal.can(Action::Write, &Chain::project(project_id)),
+    })))
+}
+
+/// Every prefix of a project (optionally one space) with its place in the
+/// tree and its usage, sorted by space, family and start.
+pub async fn prefix_tree(
+    conn: &mut SqliteConnection,
+    project_id: i64,
+    space_id: Option<i64>,
+) -> AppResult<Vec<Value>> {
     #[derive(FromRow)]
     struct Row {
         #[sqlx(flatten)]
@@ -564,17 +591,17 @@ pub async fn list_prefixes(
          FROM prefixes p WHERE p.project_id = "
     ));
     b.push_bind(project_id);
-    if let Some(s) = q.space_id {
+    if let Some(s) = space_id {
         b.push(" AND p.space_id = ").push_bind(s);
     }
     b.push(" ORDER BY p.space_id, p.family, p.net_start, p.prefix_len");
-    let rows: Vec<Row> = b.build_query_as().fetch_all(&state.pool).await?;
+    let rows: Vec<Row> = b.build_query_as().fetch_all(&mut *conn).await?;
     let pools: Vec<(i64, Vec<u8>, Vec<u8>)> = sqlx::query_as(
         "SELECT r.prefix_id, r.start_bin, r.end_bin FROM ip_ranges r JOIN prefixes p ON p.id = r.prefix_id
          WHERE p.project_id = ? AND r.kind = 'dhcp_pool'",
     )
     .bind(project_id)
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await?;
     let mut pool_size: HashMap<i64, u128> = HashMap::new();
     for (prefix, s, e) in pools {
@@ -618,10 +645,7 @@ pub async fn list_prefixes(
         stack.push((r.prefix.id, r.prefix.space_id, c));
         out.push(v);
     }
-    Ok(Json(json!({
-        "prefixes": out,
-        "can_edit": current.principal.can(Action::Write, &Chain::project(project_id)),
-    })))
+    Ok(out)
 }
 
 pub async fn create_prefix(
@@ -870,6 +894,16 @@ pub async fn get_prefix(
         .map(AddressRow::to_json)
         .collect::<Vec<_>>());
     v["addresses_truncated"] = json!(truncated);
+    v["site"] =
+        super::sites::site_of_prefix(&mut conn, p.project_id, &p.cidr, p.location_id).await?;
+    v["vlan"] = match p.vlan_id {
+        Some(vid) => sqlx::query_as::<_, (i64, String)>("SELECT vid, name FROM vlans WHERE id = ?")
+            .bind(vid)
+            .fetch_optional(&mut *conn)
+            .await?
+            .map_or(Value::Null, |(n, name)| json!({ "vid": n, "name": name })),
+        None => Value::Null,
+    };
     v["can_edit"] = json!(current.principal.can(Action::Write, &chain));
     Ok(Json(v))
 }

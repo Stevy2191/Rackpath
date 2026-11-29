@@ -58,6 +58,13 @@ export interface Trail {
   site: { id: number; name: string } | null;
 }
 
+/** A site's subnets (GET /api/sites/{id}/network). */
+export interface SiteNetwork {
+  ip_block: string | null;
+  subnets: (Prefix & { device_count: number; vlan: { vid: number; name: string } | null })[];
+  can_edit: boolean;
+}
+
 export interface Site {
   id: number;
   project_id: number;
@@ -437,6 +444,9 @@ export interface IpRange {
 }
 
 export interface PrefixDetail extends Prefix {
+  /** The site it belongs to (inside its block, or tied to its building). */
+  site?: { id: number; name: string } | null;
+  vlan?: { vid: number; name: string } | null;
   parent: { id: number; cidr: string } | null;
   children: Prefix[];
   ranges: IpRange[];

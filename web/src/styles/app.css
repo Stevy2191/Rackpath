@@ -465,3 +465,6 @@ details.more[open] > summary { margin-bottom: 0.5rem; }
 .rack-device-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rack-device .rack-device-name { font-family: var(--font-mono); font-size: 0.85em; }
 .section-title { font-size: 1.05rem; margin: 1.25rem 0 0.6rem; }
+.card-add { display: flex; align-items: center; justify-content: center; gap: 0.4rem; border-style: dashed; background: transparent; color: var(--color-link); cursor: pointer; min-height: 7rem; font: inherit; }
+.card-add:hover { border-color: var(--color-link); }
+.subnet-card { display: grid; gap: 0.45rem; }

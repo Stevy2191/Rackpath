@@ -2,14 +2,15 @@ import { ADDRESS_KIND_LABEL } from '../../types';
 // One prefix: details, child prefixes, ranges, the IPv4 grid and its
 // addresses; the next free address in one click.
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../../api';
 import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
 import type { IpAddress, IpRange, PrefixDetail, PrefixGrid } from '../../types';
-import { Badge, Button, Card, Empty, ErrorBox, FormModal, PageHeader, Spinner, Table, fmtTime, useLoad, useToast } from '../../ui';
-import { KeyValues } from '../places/common';
+import { Badge, Button, Card, Empty, ErrorBox, FormModal, PageHeader, Spinner, Table, Tabs, fmtTime, useLoad, useToast } from '../../ui';
+import { KeyValues, useGoBack } from '../places/common';
+import { DeviceList } from '../places/Sites';
 import { AddressForm, PrefixForm, RANGE_KINDS, RangeForm, useVlans } from './Forms';
 import { AddressTable, Utilization, usageDetail } from './Ipam';
 import { DiscoveryCard } from './Discovery';
@@ -25,6 +26,8 @@ export function PrefixPage() {
   const vlans = useVlans(project.id);
   const [modal, setModal] = useState<Modal | null>(null);
   const [version, setVersion] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const goBack = useGoBack();
   if (prefix.error) return <ErrorBox error={prefix.error} onRetry={prefix.reload} />;
   if (!prefix.data) return <Spinner />;
   const p = prefix.data;
@@ -32,14 +35,24 @@ export function PrefixPage() {
     setVersion((v) => v + 1);
     prefix.reload();
   };
-  const vlan = vlans.data?.find((v) => v.id === p.vlan_id);
+  const vlan = p.vlan ?? vlans.data?.find((v) => v.id === p.vlan_id);
   const gridable = p.family === 4 && p.prefix_len >= 22;
+  const asked = params.get('tab');
+  const tab = asked === 'map' && !gridable ? 'devices' : (asked ?? 'devices');
   const usable = Number(p.size) - (p.family === 4 && p.prefix_len < 31 ? 2 : 0);
   const close = () => setModal(null);
   return (
     <div>
-      <nav className="crumbs">
-        <Link to={link.ipam(project.id)}>IP addresses</Link>
+      <nav className="crumbs" aria-label="Breadcrumbs">
+        {p.site ? (
+          <>
+            <Link to={link.sites(project.id)}>Sites</Link>
+            <span aria-hidden> / </span>
+            <Link to={link.site(project.id, p.site.id, 'network')}>{p.site.name}</Link>
+          </>
+        ) : (
+          <Link to={link.ipam(project.id)}>IP addresses</Link>
+        )}
         {p.parent && (
           <>
             <span aria-hidden> / </span>
@@ -48,8 +61,8 @@ export function PrefixPage() {
         )}
       </nav>
       <PageHeader
-        title={<span className="mono">{p.cidr}</span>}
-        subtitle={[p.description, p.role, vlan ? `VLAN ${vlan.vid} ${vlan.name}` : null].filter(Boolean).join(' · ')}
+        title={vlan ? <>{vlan.name}<span className="title-code">{p.cidr}</span></> : <span className="mono">{p.cidr}</span>}
+        subtitle={[vlan ? `VLAN ${vlan.vid}` : null, p.description !== vlan?.name ? p.description : null, p.role !== 'other' ? p.role : null].filter(Boolean).join(' · ')}
         actions={
           p.can_edit && (
             <>
@@ -61,6 +74,20 @@ export function PrefixPage() {
         }
       />
       {p.missing_from_source_at && <div className="error-box" role="status">Not seen by {p.source} since {fmtTime(p.missing_from_source_at)}.</div>}
+      <Tabs
+        tabs={[
+          { id: 'devices', label: 'Devices' },
+          ...(gridable ? [{ id: 'map', label: 'Address map' }] : []),
+          { id: 'addresses', label: `Addresses (${p.address_count})` },
+          { id: 'details', label: 'Details and ranges' },
+        ]}
+        value={tab}
+        onChange={(t) => setParams(t === 'devices' ? {} : { tab: t }, { replace: true })}
+      />
+      <div className="tab-panel">
+      {tab === 'devices' && <DeviceList filter={{ prefix_id: p.id }} empty="No devices have an address in this subnet yet" />}
+      {tab === 'details' && (
+      <>
       <div className="grid-2">
         <Card title="Details">
           <KeyValues
@@ -76,23 +103,6 @@ export function PrefixPage() {
               ['Notes', p.notes && <span className="pre">{p.notes}</span>],
             ]}
           />
-        </Card>
-        <Card title="Ranges" actions={p.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal({ t: 'range' })}>Add range</Button>}>
-          {p.ranges.length === 0 ? (
-            <p className="small muted">No DHCP pools or reserved ranges.</p>
-          ) : (
-            <ul className="list">
-              {p.ranges.map((r) => (
-                <li key={r.id} className="row">
-                  <span className={`swatch range-${r.kind}`} />
-                  <span className="mono">{r.start_text} – {r.end_text}</span>
-                  <span className="small muted">{RANGE_KINDS.find((k) => k.value === r.kind)?.label}{r.description ? ` · ${r.description}` : ''}</span>
-                  <span className="grow" />
-                  {p.can_edit && <Button variant="ghost" aria-label={`Edit range ${r.start_text}`} icon={<Pencil size={14} />} onClick={() => setModal({ t: 'range', r })} />}
-                </li>
-              ))}
-            </ul>
-          )}
         </Card>
       </div>
       {p.children.length > 0 && (
@@ -110,8 +120,30 @@ export function PrefixPage() {
           />
         </Card>
       )}
-      {gridable && (
-        <Card title="Address map" className="mt">
+      <DiscoveryCard prefixId={p.id} onChanged={reload} />
+      </>
+      )}
+      {tab === 'map' && <div className="mb">
+        <Card title="DHCP pools and reserved ranges" actions={p.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal({ t: 'range' })}>Add range</Button>}>
+          {p.ranges.length === 0 ? (
+            <p className="small muted">No DHCP pools or reserved ranges.</p>
+          ) : (
+            <ul className="list">
+              {p.ranges.map((r) => (
+                <li key={r.id} className="row">
+                  <span className={`swatch range-${r.kind}`} />
+                  <span className="mono">{r.start_text} – {r.end_text}</span>
+                  <span className="small muted">{RANGE_KINDS.find((k) => k.value === r.kind)?.label}{r.description ? ` · ${r.description}` : ''}</span>
+                  <span className="grow" />
+                  {p.can_edit && <Button variant="ghost" aria-label={`Edit range ${r.start_text}`} icon={<Pencil size={14} />} onClick={() => setModal({ t: 'range', r })} />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>}
+      {tab === 'map' && gridable && (
+        <Card title="Address map">
           <AddressGrid
             prefixId={p.id}
             version={version}
@@ -122,11 +154,13 @@ export function PrefixPage() {
           />
         </Card>
       )}
-      <DiscoveryCard prefixId={p.id} onChanged={reload} />
-      <FreeAddresses prefixId={p.id} version={version} canEdit={p.can_edit} onUse={(address) => setModal({ t: 'address', address })} />
-      <Card title={`Addresses${p.addresses_truncated ? ' (first ones)' : ''}`} className="mt" actions={p.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal({ t: 'address' })}>Add address</Button>}>
+      {tab === 'map' && <FreeAddresses prefixId={p.id} version={version} canEdit={p.can_edit} onUse={(address) => setModal({ t: 'address', address })} />}
+      {tab === 'addresses' && (
+      <Card title={`Addresses${p.addresses_truncated ? ' (first ones)' : ''}`} actions={p.can_edit && <Button variant="ghost" icon={<Plus size={15} />} onClick={() => setModal({ t: 'address' })}>Add address</Button>}>
         {p.addresses.length === 0 ? <Empty title="No addresses documented here" /> : <AddressTable rows={p.addresses} projectId={project.id} onOpen={(a: IpAddress) => nav(link.address(project.id, a.id))} />}
       </Card>
+      )}
+      </div>
       {modal?.t === 'edit' && <PrefixForm projectId={project.id} existing={p} onClose={close} onSaved={reload} />}
       {modal?.t === 'range' && <RangeForm prefixId={p.id} existing={modal.r} onClose={close} onSaved={reload} />}
       {modal?.t === 'address' && (
@@ -150,7 +184,7 @@ export function PrefixPage() {
           onSubmit={async () => {
             await api.del(`/api/prefixes/${p.id}`);
             toast.ok(`Deleted ${p.cidr}`);
-            nav(p.parent ? link.prefix(project.id, p.parent.id) : link.ipam(project.id));
+            goBack(p.site ? link.site(project.id, p.site.id, 'network') : p.parent ? link.prefix(project.id, p.parent.id) : link.ipam(project.id));
           }}
         >
           <p>The prefix and its ranges are deleted. Its addresses stay documented and move to the next bigger prefix, if any.</p>

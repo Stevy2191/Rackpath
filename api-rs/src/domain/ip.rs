@@ -208,6 +208,23 @@ impl Cidr {
     pub fn contains_cidr(&self, other: &Cidr) -> bool {
         other.len >= self.len && self.contains(other.network)
     }
+    /// The /24 for a VLAN inside a site's IPv4 block, numbered by the VLAN:
+    /// 10.10.0.0/16 and VLAN 20 give 10.10.20.0/24. None when the block
+    /// isn't IPv4 /8–/16-shaped for this, or the VLAN number is above 255.
+    pub fn vlan_subnet(&self, vid: u16) -> Option<Cidr> {
+        if self.family() != Family::V4 || !(8..=16).contains(&self.len) || vid > 255 {
+            return None;
+        }
+        // The VLAN number is the octet just above the /24.
+        let net = Cidr {
+            network: Addr {
+                value: self.network.value | (u128::from(vid) << 8),
+                v6: false,
+            },
+            len: 24,
+        };
+        self.contains_cidr(&net).then_some(net)
+    }
     /// Two prefixes share addresses (prefixes either nest or don't touch).
     pub fn overlaps(&self, other: &Cidr) -> bool {
         self.contains_cidr(other) || other.contains_cidr(self)
@@ -498,6 +515,41 @@ mod tests {
         assert!(a.overlaps(&b) && b.overlaps(&a));
         assert!(!a.overlaps(&c));
         assert!(!a.overlaps(&parse_cidr("fd00::/8").unwrap()));
+    }
+
+    #[test]
+    fn vlan_subnets_follow_the_vlan_number() {
+        let block = parse_cidr("10.10.0.0/16").unwrap();
+        assert_eq!(block.vlan_subnet(20).unwrap().to_string(), "10.10.20.0/24");
+        assert_eq!(block.vlan_subnet(1).unwrap().to_string(), "10.10.1.0/24");
+        assert_eq!(
+            block.vlan_subnet(255).unwrap().to_string(),
+            "10.10.255.0/24"
+        );
+        assert!(
+            block.vlan_subnet(256).is_none(),
+            "doesn't fit the third octet"
+        );
+        assert!(
+            parse_cidr("10.10.20.0/24")
+                .unwrap()
+                .vlan_subnet(20)
+                .is_none(),
+            "block too small"
+        );
+        assert!(
+            parse_cidr("fd00::/16").unwrap().vlan_subnet(20).is_none(),
+            "IPv4 only"
+        );
+        // A /12 still numbers the third octet within its first /16.
+        assert_eq!(
+            parse_cidr("10.16.0.0/12")
+                .unwrap()
+                .vlan_subnet(30)
+                .unwrap()
+                .to_string(),
+            "10.16.30.0/24"
+        );
     }
 
     #[test]

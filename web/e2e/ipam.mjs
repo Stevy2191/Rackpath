@@ -59,7 +59,7 @@ export default function (test, { base, shots, allow }) {
   });
 
   test('a DHCP pool on the grid, then the next free address', async (page) => {
-    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${s.prefix}`);
+    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${s.prefix}?tab=map`);
     await page.getByRole('button', { name: 'Add range' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByLabel('First address').fill('10.30.5.100');
@@ -98,6 +98,7 @@ export default function (test, { base, shots, allow }) {
     await dlg.getByLabel('Port').selectOption({ label: '2' });
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: /Addresses/ }).click();
     await page.getByRole('link', { name: '10.30.5.10' }).click();
     await page.getByRole('heading', { level: 1, name: '10.30.5.10' }).waitFor();
     assert.match(await page.locator('.kv').innerText(), /SW20/);
@@ -125,7 +126,7 @@ export default function (test, { base, shots, allow }) {
 
   test('turn on scanning for a prefix and add an SNMP device', async (page) => {
     const prefix = (await call(page, 'get', `/api/projects/${s.pid}/prefixes`)).prefixes.find((p) => p.cidr === '10.30.5.0/24');
-    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${prefix.id}`);
+    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${prefix.id}?tab=details`);
     const card = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Discovery' }) });
     await card.getByText('Scanning is off').waitFor();
     assert.equal(await card.getByRole('button', { name: 'Scan now' }).count(), 0, 'no scanning until it is turned on');
@@ -143,7 +144,7 @@ export default function (test, { base, shots, allow }) {
 
     // A /16 can't be scanned.
     const big = (await call(page, 'get', `/api/projects/${s.pid}/prefixes`)).prefixes.find((p) => p.cidr === '10.30.0.0/16');
-    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${big.id}`);
+    await page.goto(`${base}/p/${s.pid}/ipam/prefixes/${big.id}?tab=details`);
     await page.getByText(/can't be scanned: Only prefixes of \/22 or smaller/).waitFor();
 
     // SNMP devices: v2c warns, and the community is never shown again.

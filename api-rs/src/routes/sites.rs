@@ -446,3 +446,194 @@ pub async fn delete_site(
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+// ---------------------------------------------------------------- network
+
+/// Whether a prefix belongs to a site: inside its block (and smaller than
+/// it), or tied to one of its buildings.
+fn in_site(
+    block: Option<&crate::domain::ip::Cidr>,
+    cidr: &str,
+    location_site: Option<i64>,
+    site_id: i64,
+) -> bool {
+    if location_site == Some(site_id) {
+        return true;
+    }
+    match (block, parse_cidr(cidr)) {
+        (Some(b), Ok(c)) => b.contains_cidr(&c) && c.len > b.len,
+        _ => false,
+    }
+}
+
+/// The site a prefix belongs to, for breadcrumbs: `{id, name}` or null.
+pub async fn site_of_prefix(
+    conn: &mut SqliteConnection,
+    project_id: i64,
+    cidr: &str,
+    location_id: Option<i64>,
+) -> AppResult<Value> {
+    let location_site: Option<i64> = match location_id {
+        Some(l) => sqlx::query_scalar("SELECT site_id FROM locations WHERE id = ?")
+            .bind(l)
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten(),
+        None => None,
+    };
+    let sites: Vec<(i64, String, Option<String>)> =
+        sqlx::query_as("SELECT id, name, ip_block FROM sites WHERE project_id = ?")
+            .bind(project_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (id, name, block) in sites {
+        let b = block.as_deref().and_then(|b| parse_cidr(b).ok());
+        if in_site(b.as_ref(), cidr, location_site, id) {
+            return Ok(json!({ "id": id, "name": name }));
+        }
+    }
+    Ok(Value::Null)
+}
+
+/// The site's subnets: every prefix inside its block or tied to one of its
+/// buildings, with its VLAN, usage and how many devices have an address in it.
+pub async fn site_network(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    let site = load_site(&mut conn, id).await?;
+    let chain = Chain::project(site.project_id);
+    require(&current, Action::Read, &chain)?;
+    let block = site.ip_block.as_deref().and_then(|b| parse_cidr(b).ok());
+    let building_sites: Vec<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT id, site_id FROM locations WHERE project_id = ?")
+            .bind(site.project_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let vlans: Vec<(i64, i64, String)> =
+        sqlx::query_as("SELECT id, vid, name FROM vlans WHERE project_id = ?")
+            .bind(site.project_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    let all = super::ipam::prefix_tree(&mut conn, site.project_id, None).await?;
+    let mut subnets = Vec::new();
+    for mut p in all {
+        let cidr = p["cidr"].as_str().unwrap_or_default().to_string();
+        let loc_site = p["location_id"]
+            .as_i64()
+            .and_then(|l| building_sites.iter().find(|(i, _)| *i == l))
+            .and_then(|(_, s)| *s);
+        if !in_site(block.as_ref(), &cidr, loc_site, id) {
+            continue;
+        }
+        let pid = p["id"].as_i64().unwrap_or_default();
+        let devices: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT a.device_id) FROM ip_addresses a JOIN prefixes p ON p.id = ?
+             WHERE a.device_id IS NOT NULL AND a.space_id = p.space_id AND a.family = p.family
+               AND a.addr_bin BETWEEN p.net_start AND p.net_end",
+        )
+        .bind(pid)
+        .fetch_one(&mut *conn)
+        .await?;
+        p["device_count"] = json!(devices);
+        p["vlan"] = p["vlan_id"]
+            .as_i64()
+            .and_then(|v| vlans.iter().find(|(i, _, _)| *i == v))
+            .map_or(
+                Value::Null,
+                |(_, vid, name)| json!({ "vid": vid, "name": name }),
+            );
+        subnets.push(p);
+    }
+    Ok(Json(json!({
+        "ip_block": site.ip_block,
+        "subnets": subnets,
+        "can_edit": current.principal.can(Action::Write, &chain),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct NewVlan {
+    vid: Option<i64>,
+    name: Option<String>,
+    /// Omitted: worked out from the site's block (10.10.0.0/16 + VLAN 20
+    /// = 10.10.20.0/24).
+    cidr: Option<String>,
+}
+
+/// Adds a VLAN to a site: the project's VLAN (made if it doesn't exist
+/// yet) and its subnet inside the site's block.
+pub async fn add_site_vlan(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestCtx>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    JsonBody(body): JsonBody<NewVlan>,
+) -> AppResult<(StatusCode, Json<Value>)> {
+    let mut tx = state.pool.begin().await?;
+    let site = load_site(&mut tx, id).await?;
+    require(&current, Action::Write, &Chain::project(site.project_id))?;
+    let vid = body
+        .vid
+        .ok_or_else(|| AppError::bad("The VLAN number is required"))?;
+    if !(1..=4094).contains(&vid) {
+        return Err(AppError::bad("VLAN numbers run from 1 to 4094"));
+    }
+    let name = merge_text(body.name, None);
+    let block = site.ip_block.as_deref().and_then(|b| parse_cidr(b).ok());
+    let cidr = match merge_text(body.cidr, None) {
+        Some(c) => parse_cidr(&c).map_err(AppError::bad)?,
+        None => block
+            .and_then(|b| b.vlan_subnet(vid as u16))
+            .ok_or_else(|| {
+                AppError::bad(if block.is_none() {
+                    "Type the subnet: the site has no IP block to work it out from"
+                } else {
+                    "Type the subnet: it can't be worked out from the site's block for this VLAN number"
+                })
+            })?,
+    };
+    if let Some(b) = block {
+        if !b.contains_cidr(&cidr) || cidr.len <= b.len {
+            return Err(AppError::bad(format!(
+                "{cidr} is outside {}'s block ({b})",
+                site.name
+            )));
+        }
+    }
+    let existing: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM vlans WHERE project_id = ? AND vid = ?")
+            .bind(site.project_id)
+            .bind(vid)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let vlan_id = match existing {
+        Some(v) => v,
+        None => {
+            let name = name
+                .clone()
+                .ok_or_else(|| AppError::bad("Give the VLAN a name"))?;
+            super::vlans::create_vlan_in(
+                &mut tx,
+                &ctx,
+                &current,
+                site.project_id,
+                super::vlans::VlanFields::new(vid, Some(name)),
+            )
+            .await?
+            .id()
+        }
+    };
+    let prefix = super::ipam::create_prefix_in(
+        &mut tx,
+        &ctx,
+        &current,
+        site.project_id,
+        super::ipam::PrefixFields::for_vlan(cidr.to_string(), vlan_id, name),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(prefix)))
+}

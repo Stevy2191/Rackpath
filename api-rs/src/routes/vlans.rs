@@ -57,6 +57,12 @@ macro_rules! vlan_columns {
     };
 }
 
+impl Vlan {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+}
+
 async fn load_vlan(conn: &mut SqliteConnection, id: i64) -> AppResult<Vlan> {
     sqlx::query_as::<_, Vlan>(concat!(
         "SELECT ",
@@ -110,6 +116,17 @@ pub async fn list_vlans(
     })))
 }
 
+impl VlanFields {
+    /// A new VLAN with just its number and name.
+    pub fn new(vid: i64, name: Option<String>) -> VlanFields {
+        VlanFields {
+            vid: Some(vid),
+            name,
+            ..VlanFields::default()
+        }
+    }
+}
+
 #[derive(Deserialize, Default)]
 pub struct VlanFields {
     vid: Option<i64>,
@@ -138,14 +155,28 @@ pub async fn create_vlan(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<VlanFields>,
 ) -> AppResult<(StatusCode, Json<Vlan>)> {
-    require(&current, Action::Write, &Chain::project(project_id))?;
+    let mut tx = state.pool.begin().await?;
+    let vlan = create_vlan_in(&mut tx, &ctx, &current, project_id, body).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(vlan)))
+}
+
+/// The work of `create_vlan`, inside the caller's transaction (also used
+/// when a VLAN is added to a site).
+pub async fn create_vlan_in(
+    tx: &mut SqliteConnection,
+    ctx: &RequestCtx,
+    current: &CurrentUser,
+    project_id: i64,
+    body: VlanFields,
+) -> AppResult<Vlan> {
+    require(current, Action::Write, &Chain::project(project_id))?;
     let vid = body.vid.ok_or_else(|| AppError::bad("vid is required"))?;
     let name = clean_text(body.name);
     let description = clean_text(body.description);
     check_vlan(vid, &name, &description)?;
     let color = check_color(body.color.flatten())?;
-    let mut tx = state.pool.begin().await?;
-    let code = project_code(&mut tx, project_id).await?;
+    let code = project_code(&mut *tx, project_id).await?;
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO vlans (project_id, vid, name, description, color, notes, created_at, updated_at)
@@ -163,10 +194,10 @@ pub async fn create_vlan(
     .await
     .map_err(|e| unique(e, &format!("VLAN {vid} already exists in this project")))?
     .last_insert_rowid();
-    let vlan = load_vlan(&mut tx, id).await?;
+    let vlan = load_vlan(&mut *tx, id).await?;
     audit::record(
-        &mut tx,
-        &ctx,
+        &mut *tx,
+        ctx,
         Some(current.actor_ref()),
         Entry::new("create", "vlan", Some(id))
             .path(format!("{code}/VLAN {vid}"))
@@ -174,8 +205,7 @@ pub async fn create_vlan(
             .changes(audit_view(&vlan)),
     )
     .await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(vlan)))
+    Ok(vlan)
 }
 
 pub async fn update_vlan(
