@@ -4,6 +4,10 @@ Open **IP addresses** in the sidebar. Rackpath keeps your address plan:
 **prefixes** (subnets), the **ranges** inside them, and the **addresses**
 in use. IPv4 and IPv6 both work.
 
+A site's subnets are also on its page: **Sites** → the site → **Network**,
+where **Add a VLAN** fills the subnet in from the site's IP block (see
+[Sites, racks and devices](places-and-devices.md#a-sites-network)).
+
 ## Prefixes
 
 **Add prefix** and type it in CIDR form: `10.20.30.0/24`. Host bits must be
@@ -13,7 +17,7 @@ zero: `10.20.30.7/24` is refused with "did you mean 10.20.30.0/24?".
   `10.20.30.0/24`, and the /24 shows inside the /16. Nothing to link by hand.
 - Each prefix can have a **role** (users, servers, management, voice,
   printers, IoT, guest, transit, WAN, loopback, other), a status (planned,
-  active, deprecated), a **VLAN**, a **location**, a gateway, DNS servers and
+  active, deprecated), a **VLAN**, a **building**, a gateway, DNS servers and
   a domain name.
 - The **Used** bar counts documented addresses, current DHCP leases (if an
   integration keeps them) and live hosts found by
@@ -55,6 +59,13 @@ Rackpath works out how each address is given out:
 You don't pick this from a list. Mark an address as a **DHCP reservation**
 (with its MAC) and Rackpath works out the rest from the DHCP pools. The
 address list and the address map colour addresses by type.
+
+## A prefix's page
+
+A prefix opens on its **Devices**: every device with an address in it. Its
+other tabs are the **Address map** (with its ranges and free addresses),
+**Addresses**, and **Details and ranges** (gateway, DNS, smaller prefixes
+inside it, discovery).
 
 ## The address map
 

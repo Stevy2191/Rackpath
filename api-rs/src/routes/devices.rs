@@ -224,6 +224,8 @@ pub struct ListFilters {
     room_id: Option<i64>,
     rack_id: Option<i64>,
     site_id: Option<i64>,
+    /// Devices with an address in this prefix.
+    prefix_id: Option<i64>,
     unplaced: Option<bool>,
     device_type: Option<String>,
     status: Option<String>,
@@ -259,6 +261,15 @@ pub async fn list(
     if let Some(v) = f.site_id {
         q.push(" AND COALESCE(sl.site_id, d.site_id) = ")
             .push_bind(v);
+    }
+    if let Some(v) = f.prefix_id {
+        q.push(
+            " AND d.id IN (SELECT a.device_id FROM ip_addresses a JOIN prefixes p ON p.id = ",
+        )
+        .push_bind(v)
+        .push(
+            " WHERE a.space_id = p.space_id AND a.family = p.family AND a.addr_bin BETWEEN p.net_start AND p.net_end)",
+        );
     }
     if f.unplaced == Some(true) {
         q.push(" AND s.room_id IS NULL");

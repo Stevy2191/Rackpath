@@ -204,4 +204,29 @@ export default function (test, { base, shots }) {
     await page.goto(`${base}/p/${s.pid}/sites/${site.id}`);
     for (const name of ['Core switch', 'pve9', 'Hall AP']) await page.getByRole('table').getByText(name, { exact: true }).waitFor();
   });
+
+  test('a VLAN added to a site gets its subnet from the site block, and lists its devices', async (page) => {
+    const site = (await call(page, 'get', `/api/projects/${s.pid}/sites`))[0];
+    await page.goto(`${base}/p/${s.pid}/sites/${site.id}?tab=network`);
+    await page.getByText('Each VLAN gets a /24 numbered by the VLAN').waitFor();
+    await page.getByRole('button', { name: 'Add a VLAN' }).first().click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('VLAN number').fill('20');
+    await dlg.getByLabel('Name', { exact: true }).fill('Users');
+    assert.equal(await dlg.getByLabel('Subnet').inputValue(), '10.1.20.0/24', 'filled in from 10.1.0.0/16');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    // A device with an address in it.
+    const pc = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'desktop', name: 'Office desktop' });
+    await call(page, 'post', `/api/projects/${s.pid}/addresses`, { address: '10.1.20.105', device_id: pc.id });
+    await page.reload();
+    const card = page.locator('a.card', { hasText: '10.1.20.0/24' });
+    await card.getByText('1 device(s)').waitFor();
+    await snap(page, 'site-network');
+    await card.click();
+    await page.getByRole('heading', { level: 1, name: /Users/ }).waitFor();
+    assert.match((await page.locator('.crumbs').innerText()).replace(/\s+/g, ' '), /Sites \/ Home/);
+    await page.getByRole('table').getByText('Office desktop').waitFor();
+    await page.getByRole('table').getByText('10.1.20.105').waitFor();
+  });
 }

@@ -21,12 +21,34 @@ Open **Sites** → **Add site** and give it a name (`Main office`). Optionally
 give it an **IP block**, the addresses the site uses (`10.10.0.0/16`); the
 blocks of one project's sites can't overlap.
 
-A site's page has two tabs:
+A site's page has three tabs:
 
 - **Devices** lists every device at the site with its type, IP address,
   rack and status. Search by name, IP, hostname or MAC, or filter by type.
 - **Buildings and racks** lists its buildings. Add one when you want to
   draw racks.
+- **Network** shows its subnets (see below).
+
+### A site's network
+
+The **Network** tab lists the site's subnets: every prefix inside its IP
+block (and any tied to one of its buildings), each with its VLAN, how much
+of it is in use and how many devices have an address in it.
+
+**Add a VLAN** asks for the VLAN number and a name, and fills in the subnet
+from the site's block, numbered by the VLAN: with `10.10.0.0/16`, VLAN 20
+is `10.10.20.0/24`. Change it if a VLAN doesn't follow that pattern (and
+type it for VLAN numbers above 255, which don't fit). The VLAN itself is the
+project's: VLAN 20 added at a second site reuses it, with that site's
+subnet.
+
+Click a subnet to open it:
+
+- **Devices**: every device with an address in it.
+- **Address map**: one square per address, with its DHCP pools and
+  reserved ranges, and the free addresses. **Next free address** picks one
+  to set as a static address on a new switch or server.
+- **Addresses** and **Details and ranges** (gateway, DNS, discovery).
 
 **Add device** on a site's page adds a device to that site. On the
 **Devices** page, a device's **Site** column shows where it is; with

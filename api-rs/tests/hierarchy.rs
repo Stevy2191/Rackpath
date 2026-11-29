@@ -1972,3 +1972,145 @@ async fn upgrade_sorts_buildings_and_devices_into_sites() {
         "the building shows its site's name"
     );
 }
+
+#[tokio::test]
+async fn sites_add_vlans_and_list_their_subnets() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let p = app.project(&c, "WORK").await;
+    let (_, fair) = app
+        .post(
+            &c,
+            &format!("/api/projects/{p}/sites"),
+            json!({ "name": "Fairgrounds", "ip_block": "10.10.0.0/16" }),
+        )
+        .await;
+    let (_, office) = app
+        .post(
+            &c,
+            &format!("/api/projects/{p}/sites"),
+            json!({ "name": "Main office", "ip_block": "10.1.0.0/16" }),
+        )
+        .await;
+    let (fair_id, office_id) = (fair["id"].as_i64().unwrap(), office["id"].as_i64().unwrap());
+
+    // The subnet comes from the block and the VLAN number.
+    let (st, data) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 20, "name": "Data" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{data}");
+    assert_eq!(data["cidr"], "10.10.20.0/24");
+    // The same VLAN at another site reuses the project's VLAN 20.
+    let (st, odata) = app
+        .post(
+            &c,
+            &format!("/api/sites/{office_id}/vlans"),
+            json!({ "vid": 20 }),
+        )
+        .await;
+    assert_eq!(
+        (st, odata["cidr"].as_str()),
+        (StatusCode::CREATED, Some("10.1.20.0/24")),
+        "{odata}"
+    );
+    assert_eq!(odata["vlan_id"], data["vlan_id"]);
+    // A subnet typed by hand must sit inside the block; a new VLAN needs a name.
+    let (st, _) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 30, "name": "Voice", "cidr": "10.11.30.0/24" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 31 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 300, "name": "Big" }),
+        )
+        .await;
+    assert_eq!(
+        st,
+        StatusCode::BAD_REQUEST,
+        "VLAN 300 doesn't fit the third octet"
+    );
+    let (st, guest) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 300, "name": "Guest", "cidr": "10.10.100.0/23" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{guest}");
+    let (st, _) = app
+        .post(
+            &c,
+            &format!("/api/sites/{fair_id}/vlans"),
+            json!({ "vid": 20 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT, "that subnet already exists");
+
+    // A device with an address in the Data subnet.
+    let (_, pc) = device(&app, &c, p, json!({ "device_type": "desktop", "name": "Ticket office PC", "placement": { "type": "unplaced", "site_id": fair_id } })).await;
+    let (st, a) = app
+        .post(
+            &c,
+            &format!("/api/projects/{p}/addresses"),
+            json!({ "address": "10.10.20.10", "device_id": pc["id"] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{a}");
+
+    // The site's network lists only its own subnets, with VLAN and devices.
+    let (_, net) = app.get(&c, &format!("/api/sites/{fair_id}/network")).await;
+    let subnets: Vec<(String, Value, i64)> = net["subnets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            (
+                s["cidr"].as_str().unwrap().to_string(),
+                s["vlan"]["vid"].clone(),
+                s["device_count"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        subnets,
+        vec![
+            ("10.10.20.0/24".to_string(), json!(20), 1),
+            ("10.10.100.0/23".to_string(), json!(300), 0)
+        ]
+    );
+    // The subnet's devices, and its site for breadcrumbs.
+    let (_, devs) = app
+        .get(
+            &c,
+            &format!("/api/projects/{p}/devices?prefix_id={}", data["id"]),
+        )
+        .await;
+    assert_eq!(devs["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(devs["devices"][0]["ip"], "10.10.20.10");
+    let (_, detail) = app.get(&c, &format!("/api/prefixes/{}", data["id"])).await;
+    assert_eq!(
+        (
+            detail["site"]["name"].as_str(),
+            detail["vlan"]["name"].as_str()
+        ),
+        (Some("Fairgrounds"), Some("Data"))
+    );
+}

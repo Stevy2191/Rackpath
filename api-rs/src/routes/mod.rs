@@ -148,6 +148,8 @@ pub fn router(state: AppState) -> Router {
                 .patch(sites::update_site)
                 .delete(sites::delete_site),
         )
+        .route("/api/sites/{id}/network", get(sites::site_network))
+        .route("/api/sites/{id}/vlans", post(sites::add_site_vlan))
         // Locations, floors, rooms
         .route(
             "/api/projects/{id}/locations",
