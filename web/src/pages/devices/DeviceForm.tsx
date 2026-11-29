@@ -66,7 +66,9 @@ export function DeviceForm({
     notes: '',
   });
   const usableTypes = sortTypes((types.data ?? []).filter((t) => fits(placement.type, t.placement) && !(placement.type === 'tray' && t.key === 'tray')));
-  const typeId = f.values.device_type_id;
+  // Server (the most common addition) when it fits, from the first render.
+  const preferred = usableTypes.find((t) => t.key === DEFAULT_TYPE) ?? usableTypes[0];
+  const typeId = f.values.device_type_id || String(preferred?.id ?? '');
   const typeKey = usableTypes.find((t) => String(t.id) === typeId)?.key;
   // Rack-mount kinds get a height wherever they're added (also unplaced).
   const rackish = ['rack', 'either'].includes(usableTypes.find((t) => String(t.id) === typeId)?.placement ?? '') && placement.type !== 'room' && placement.type !== 'tray';
@@ -74,12 +76,7 @@ export function DeviceForm({
   const usableTemplates = (templates.data ?? []).filter((t) => t.device_type === typeKey);
   const source: 'type' | 'template' = f.values.template_id && usableTemplates.some((t) => String(t.id) === f.values.template_id) ? 'template' : 'type';
 
-  // Server (the most common addition) when it fits, once the list arrives.
   const setValues = f.setValues;
-  useEffect(() => {
-    const preferred = usableTypes.find((t) => t.key === DEFAULT_TYPE) ?? usableTypes[0];
-    setValues((v) => ({ ...v, device_type_id: v.device_type_id || String(preferred?.id ?? '') }));
-  }, [usableTypes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Suggest the next free code for the chosen type and place.
   const where = placement.type === 'rack' ? { rack_id: placement.rack_id } : placement.type === 'room' ? { room_id: placement.room_id } : placement.type === 'tray' ? { tray_id: placement.tray_id } : {};
@@ -124,7 +121,7 @@ export function DeviceForm({
         if (source === 'template') {
           body.template_id = Number(v.template_id);
         } else {
-          body.device_type_id = Number(v.device_type_id);
+          body.device_type_id = Number(typeId);
           body.manufacturer = v.manufacturer;
           body.model = v.model;
           if (rackish && !zeroU) body.u_height = num(v.u_height) ?? undefined;
@@ -136,7 +133,8 @@ export function DeviceForm({
         <TextField label="Name" placeholder="e.g. Core switch, pve1" {...f.bind('name')} />
         <SelectField
           label="Type"
-          {...f.bind('device_type_id')}
+          name="device_type_id"
+          value={typeId}
           onChange={(e) => f.setValues((x) => ({ ...x, device_type_id: e.target.value, template_id: '' }))}
           options={usableTypes.map((t) => ({ value: String(t.id), label: t.label }))}
         />
