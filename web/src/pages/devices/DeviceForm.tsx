@@ -71,10 +71,11 @@ export function DeviceForm({
   const usableTemplates = (templates.data ?? []).filter((t) => t.device_type === typeKey);
   const source: 'type' | 'template' = f.values.template_id && usableTemplates.some((t) => String(t.id) === f.values.template_id) ? 'template' : 'type';
 
-  // The most common type that fits, once the list arrives.
+  // Server (the most common addition) when it fits, once the list arrives.
   const setValues = f.setValues;
   useEffect(() => {
-    setValues((v) => ({ ...v, device_type_id: v.device_type_id || String(usableTypes[0]?.id ?? '') }));
+    const preferred = usableTypes.find((t) => t.key === DEFAULT_TYPE) ?? usableTypes[0];
+    setValues((v) => ({ ...v, device_type_id: v.device_type_id || String(preferred?.id ?? '') }));
   }, [usableTypes.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Suggest the next free code for the chosen type and place.
@@ -312,12 +313,10 @@ export function MoveDevice({ device, projectId, onClose, onSaved }: { device: De
   );
 }
 
-/** The types people add most often first, then the rest by name. */
-const COMMON_TYPES = ['server', 'switch', 'router', 'firewall', 'access_point', 'nas', 'nvr', 'tray', 'patch_panel', 'ups', 'pdu', 'desktop', 'laptop', 'printer', 'camera', 'modem'];
+/** Pre-selected in the Type list when it fits where the device goes. */
+const DEFAULT_TYPE = 'server';
+
+/** Types in alphabetical order. */
 function sortTypes<T extends { key: string; label: string }>(list: T[]): T[] {
-  const rank = (k: string) => {
-    const i = COMMON_TYPES.indexOf(k);
-    return i < 0 ? COMMON_TYPES.length : i;
-  };
-  return [...list].sort((a, b) => rank(a.key) - rank(b.key) || a.label.localeCompare(b.label));
+  return [...list].sort((a, b) => a.label.localeCompare(b.label));
 }
