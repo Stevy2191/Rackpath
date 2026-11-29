@@ -221,6 +221,8 @@ fn device_type(t: &str) -> &'static str {
         "ugw" | "usg" | "udm" | "uxg" | "ucg" => "router",
         "usw" => "switch",
         "uap" => "access_point",
+        "unvr" | "unvr-pro" | "nvr" | "uck" | "uck-g2-plus" => "nvr",
+        "unas" | "unas-pro" => "nas",
         _ => "misc",
     }
 }
@@ -635,5 +637,15 @@ mod tests {
         assert_eq!(a.len(), 2);
         assert_eq!(a[0].type_key, "access_control_panel");
         assert_eq!(a[1].type_key, "door_reader");
+    }
+
+    #[test]
+    fn unifi_kinds_map_to_device_types() {
+        assert_eq!(device_type("UDM"), "router");
+        assert_eq!(device_type("usw"), "switch");
+        assert_eq!(device_type("uap"), "access_point");
+        assert_eq!(device_type("unvr"), "nvr");
+        assert_eq!(device_type("unas-pro"), "nas");
+        assert_eq!(device_type("something-new"), "misc");
     }
 }

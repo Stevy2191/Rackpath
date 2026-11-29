@@ -110,6 +110,14 @@ pub const BUILTINS: &[Builtin] = &[
     b("firewall", "Firewall", "FW", Placement::Rack, "shield"),
     b("server", "Server", "SRV", Placement::Rack, "server"),
     b("nas", "NAS", "NAS", Placement::Rack, "hard-drive"),
+    // Rack-mounted (UniFi UNVR) or a desktop box: either place.
+    b(
+        "nvr",
+        "NVR (network video recorder)",
+        "NVR",
+        Placement::Either,
+        "cctv",
+    ),
     b(
         "patch_panel",
         "Patch panel",

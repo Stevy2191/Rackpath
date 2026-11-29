@@ -105,10 +105,9 @@ cabinet, wall-mount bracket, or other), its width and depth, and its
 
 Add devices from a rack, a room, or **Devices** → **Add device**:
 
-- **Name** and **type** come first; the most common types (server, switch,
-  router, firewall, access point, NAS, shelf…) are at the top. The type
-  decides where it can go: a switch goes in a rack, an access point on a
-  floor.
+- **Name** and **type** come first. Types are listed alphabetically, with
+  Server picked to start with. The type decides where it can go: a switch
+  goes in a rack, an access point on a floor.
 - **Template (optional)** brings the model's ports, power and size; see
   [Templates](templates-and-power.md).
 - **Code** is suggested from the type; **name**, hostname, MAC, serial
