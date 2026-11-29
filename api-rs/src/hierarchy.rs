@@ -347,6 +347,8 @@ pub async fn unplace_device(
     sqlx::query(
         "UPDATE devices SET room_id = NULL, rack_id = NULL, parent_device_id = NULL, tray_position = NULL, rack_pos_half = NULL,
          rack_face = NULL, rack_mount = NULL, plan_x = NULL, plan_y = NULL, plan_rotation = NULL, code = ?,
+         site_id = COALESCE((SELECT l.site_id FROM search_entries se JOIN locations l ON l.id = se.location_id
+                             WHERE se.kind = 'device' AND se.ref_id = devices.id), site_id),
          updated_at = ? WHERE id = ?",
     )
     .bind(&new_code)

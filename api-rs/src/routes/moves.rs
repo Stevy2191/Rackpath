@@ -413,7 +413,7 @@ async fn move_location(
     let devices = devices_under(tx, Subtree::Location(id)).await?;
     // A whole location moves: only cables to other locations are cut.
     report.cables_cut = crate::cabling::cut(tx, &devices, true).await?;
-    sqlx::query("UPDATE locations SET project_id = ?, code = ?, updated_at = ? WHERE id = ?")
+    sqlx::query("UPDATE locations SET project_id = ?, code = ?, site_id = NULL, site = NULL, updated_at = ? WHERE id = ?")
         .bind(to)
         .bind(&code)
         .bind(now_ts())
@@ -717,7 +717,7 @@ async fn across_projects(
 
     // Integrations belong to the old project.
     let mut q = QueryBuilder::<Sqlite>::new(
-        "UPDATE devices SET source_integration_id = NULL, external_id = NULL, project_id = ",
+        "UPDATE devices SET source_integration_id = NULL, external_id = NULL, site_id = NULL, project_id = ",
     );
     q.push_bind(to).push(" WHERE id IN (");
     push_ids(&mut q, devices);

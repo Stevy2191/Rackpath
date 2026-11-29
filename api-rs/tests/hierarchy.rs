@@ -1654,3 +1654,312 @@ async fn devices_sit_side_by_side_on_a_shelf() {
         .count();
     assert_eq!(on_shelf, 3);
 }
+
+#[tokio::test]
+async fn sites_hold_buildings_and_devices() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let p = app.project(&c, "COUNTY").await;
+    let sites = format!("/api/projects/{p}/sites");
+
+    // Code from the name; the block is normalised; blocks may not overlap.
+    let (st, fair) = app
+        .post(
+            &c,
+            &sites,
+            json!({ "name": "Fairgrounds", "ip_block": " 10.10.0.0/16 " }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{fair}");
+    assert_eq!(
+        (fair["code"].as_str(), fair["ip_block"].as_str()),
+        (Some("FAIRGROUNDS"), Some("10.10.0.0/16"))
+    );
+    let fair_id = fair["id"].as_i64().unwrap();
+    let (st, _) = app
+        .post(
+            &c,
+            &sites,
+            json!({ "name": "Annex", "ip_block": "10.10.20.0/24" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = app
+        .post(
+            &c,
+            &sites,
+            json!({ "name": "Annex", "ip_block": "10.11.1.0/16" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "host bits set");
+    let (st, _) = app.post(&c, &sites, json!({ "name": " " })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "name required");
+
+    // With one site, a device that isn't in a building lands there.
+    let (st, phone) = device(
+        &app,
+        &c,
+        p,
+        json!({ "device_type": "phone", "name": "Front desk phone" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{phone}");
+    assert_eq!(phone["site"]["id"], fair_id);
+    assert_eq!(phone["placement"]["site_id"], fair_id);
+
+    // A building in the site; a rack in it; a device in the rack.
+    let (st, hall) = app
+        .post(
+            &c,
+            &format!("/api/projects/{p}/locations"),
+            json!({ "code": "HALL", "name": "Exhibit hall", "site_id": fair_id }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{hall}");
+    assert_eq!(hall["site"], "Fairgrounds");
+    let hall_id = hall["id"].as_i64().unwrap();
+    let (_, loc) = app.get(&c, &format!("/api/locations/{hall_id}")).await;
+    let room = {
+        let floor = loc["floors"][0]["id"].as_i64().unwrap();
+        let (_, f) = app.get(&c, &format!("/api/floors/{floor}")).await;
+        f["rooms"][0]["id"].as_i64().unwrap()
+    };
+    let (st, rack) = app
+        .post(
+            &c,
+            &format!("/api/rooms/{room}/racks"),
+            json!({ "u_height": 12 }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED, "{rack}");
+    let rack_id = rack["id"].as_i64().unwrap();
+    let (st, sw) = device(&app, &c, p, json!({ "device_type": "switch", "name": "Hall switch", "placement": in_rack(rack_id, 10.0) })).await;
+    assert_eq!(st, StatusCode::CREATED, "{sw}");
+    assert_eq!(sw["site"]["name"], "Fairgrounds");
+
+    // A second site: devices can be put there directly.
+    let (_, office) = app
+        .post(
+            &c,
+            &sites,
+            json!({ "name": "Main office", "ip_block": "10.1.0.0/16" }),
+        )
+        .await;
+    let office_id = office["id"].as_i64().unwrap();
+    let (_, pc) = device(&app, &c, p, json!({ "device_type": "desktop", "name": "Clerk PC", "placement": { "type": "unplaced", "site_id": office_id } })).await;
+    assert_eq!(pc["site"]["id"], office_id);
+    // With two sites and none given, it has no site.
+    let (_, loose) = device(
+        &app,
+        &c,
+        p,
+        json!({ "device_type": "desktop", "name": "Spare" }),
+    )
+    .await;
+    assert_eq!(loose["site"], Value::Null);
+    // Editing a device without moving it keeps its site.
+    let (_, pc2) = app
+        .patch(
+            &c,
+            &format!("/api/devices/{}", pc["id"]),
+            json!({ "notes": "desk 4" }),
+        )
+        .await;
+    assert_eq!(pc2["site"]["id"], office_id);
+    // A site from another project is refused.
+    let other = app.project(&c, "OTHER").await;
+    let (_, foreign) = app
+        .post(
+            &c,
+            &format!("/api/projects/{other}/sites"),
+            json!({ "name": "Elsewhere" }),
+        )
+        .await;
+    let (st, _) = device(&app, &c, p, json!({ "device_type": "desktop", "placement": { "type": "unplaced", "site_id": foreign["id"] } })).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Listing by site; counts.
+    let ids = |v: &Value| -> Vec<i64> {
+        let mut x: Vec<i64> = v["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_i64().unwrap())
+            .collect();
+        x.sort();
+        x
+    };
+    let (_, at_fair) = app
+        .get(&c, &format!("/api/projects/{p}/devices?site_id={fair_id}"))
+        .await;
+    let mut want = vec![phone["id"].as_i64().unwrap(), sw["id"].as_i64().unwrap()];
+    want.sort();
+    assert_eq!(ids(&at_fair), want);
+    let (_, list) = app.get(&c, &sites).await;
+    let fair_row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == fair_id)
+        .unwrap();
+    assert_eq!(
+        fair_row["counts"],
+        json!({ "buildings": 1, "racks": 1, "devices": 2 })
+    );
+
+    // Moving the building to another site takes its devices along.
+    let (st, moved) = app
+        .patch(
+            &c,
+            &format!("/api/locations/{hall_id}"),
+            json!({ "site_id": office_id }),
+        )
+        .await;
+    assert_eq!(
+        (st, moved["site"].as_str()),
+        (StatusCode::OK, Some("Main office"))
+    );
+    let (_, sw2) = app.get(&c, &format!("/api/devices/{}", sw["id"])).await;
+    assert_eq!(sw2["site"]["id"], office_id);
+
+    // Renaming a site renames it on its buildings.
+    let (st, _) = app
+        .patch(
+            &c,
+            &format!("/api/sites/{office_id}"),
+            json!({ "name": "Courthouse" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, hall2) = app.get(&c, &format!("/api/locations/{hall_id}")).await;
+    assert_eq!(hall2["site"], "Courthouse");
+
+    // Deleting the rack but keeping its devices: they stay at the site.
+    let (st, _) = app
+        .delete(
+            &c,
+            &format!("/api/racks/{rack_id}"),
+            json!({ "confirm_code": "RK01", "devices": "unplace" }),
+        )
+        .await;
+    assert!(st.is_success(), "{st}");
+    let (_, sw3) = app.get(&c, &format!("/api/devices/{}", sw["id"])).await;
+    assert_eq!(
+        (
+            sw3["placement"]["type"].as_str(),
+            sw3["site"]["id"].as_i64()
+        ),
+        (Some("unplaced"), Some(office_id))
+    );
+
+    // A site with buildings or devices can't be deleted; an empty one can.
+    let (st, _) = app
+        .delete(&c, &format!("/api/sites/{office_id}"), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (_, empty) = app.post(&c, &sites, json!({ "name": "Lake cabin" })).await;
+    let (st, _) = app
+        .delete(&c, &format!("/api/sites/{}", empty["id"]), json!({}))
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, log) = app
+        .get(
+            &c,
+            &format!("/api/audit?resource_type=site&resource_id={fair_id}"),
+        )
+        .await;
+    assert!(!log["entries"].as_array().unwrap().is_empty(), "{log}");
+}
+
+/// Existing buildings and devices are sorted into sites by the upgrade.
+#[tokio::test]
+async fn upgrade_sorts_buildings_and_devices_into_sites() {
+    use sqlx::migrate::Migrator;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = rackpath::db::connect(&dir.path().join("old.db"))
+        .await
+        .unwrap();
+    let all = rackpath::db::MIGRATOR.migrations.to_vec();
+    let before = Migrator {
+        migrations: std::borrow::Cow::Owned(
+            all.iter().filter(|m| m.version < 16).cloned().collect(),
+        ),
+        ..Migrator::DEFAULT
+    };
+    before.run(&pool).await.unwrap();
+    let now = "2026-01-01T00:00:00.000Z";
+    sqlx::query("INSERT INTO projects (id, code, name, created_at, updated_at) VALUES (1, 'HOME', 'Home', ?, ?), (2, 'EMPTY', 'Empty', ?, ?)")
+        .bind(now).bind(now).bind(now).bind(now).execute(&pool).await.unwrap();
+    for (id, code, site) in [
+        (1, "HOUSE", None),
+        (2, "BARN", Some("Farm")),
+        (3, "SHED", Some("Farm")),
+        (4, "ANNEX", Some("Annex")),
+    ] {
+        sqlx::query("INSERT INTO locations (id, project_id, code, site, created_at, updated_at) VALUES (?, 1, ?, ?, ?, ?)")
+            .bind(id).bind(code).bind(site).bind(now).bind(now).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO floors (id, location_id, code, level, created_at, updated_at) VALUES (1, 2, '0', 0, ?, ?)")
+        .bind(now).bind(now).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO rooms (id, floor_id, code, is_default, created_at, updated_at) VALUES (1, 1, 'DEFAULT', 1, ?, ?)")
+        .bind(now).bind(now).execute(&pool).await.unwrap();
+    let ty: i64 = sqlx::query_scalar("SELECT id FROM device_types LIMIT 1")
+        .fetch_optional(&pool)
+        .await
+        .unwrap()
+        .unwrap_or(0);
+    let ty = if ty == 0 {
+        sqlx::query("INSERT INTO device_types (project_id, key, label, prefix, placement, created_at, updated_at) VALUES (1, 'other', 'Other', 'DEV', 'either', ?, ?)")
+            .bind(now).bind(now).execute(&pool).await.unwrap().last_insert_rowid()
+    } else {
+        ty
+    };
+    for (id, code, room) in [(1, "AP01", Some(1)), (2, "PC01", None)] {
+        sqlx::query("INSERT INTO devices (id, project_id, device_type_id, code, room_id, created_at, updated_at) VALUES (?, 1, ?, ?, ?, ?, ?)")
+            .bind(id).bind(ty).bind(code).bind(room).bind(now).bind(now).execute(&pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO search_entries (project_id, kind, ref_id, path, location_id) VALUES (1, 'device', 1, 'HOME/BARN/AP01', 2), (1, 'device', 2, 'HOME/PC01', NULL)")
+        .execute(&pool).await.unwrap();
+
+    rackpath::db::migrate(&pool).await.unwrap();
+    let sites: Vec<(i64, String, String)> =
+        sqlx::query_as("SELECT project_id, code, name FROM sites ORDER BY project_id, code")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        sites,
+        [
+            (1, "MAIN", "Home"),
+            (1, "SITE01", "Annex"),
+            (1, "SITE02", "Farm")
+        ]
+        .map(|(p, c, n)| (p, c.to_string(), n.to_string()))
+    );
+    let site_of = |sql: &'static str, id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(sql)
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let loc = "SELECT s.name FROM locations l JOIN sites s ON s.id = l.site_id WHERE l.id = ?";
+    assert_eq!(site_of(loc, 1).await, "Home");
+    assert_eq!(site_of(loc, 2).await, "Farm");
+    assert_eq!(site_of(loc, 3).await, "Farm");
+    assert_eq!(site_of(loc, 4).await, "Annex");
+    let dev = "SELECT s.name FROM devices d JOIN sites s ON s.id = d.site_id WHERE d.id = ?";
+    assert_eq!(
+        site_of(dev, 1).await,
+        "Farm",
+        "in a building: the building's site"
+    );
+    assert_eq!(
+        site_of(dev, 2).await,
+        "Home",
+        "not in a building: the project's main site"
+    );
+}

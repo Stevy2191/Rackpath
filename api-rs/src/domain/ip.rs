@@ -208,6 +208,10 @@ impl Cidr {
     pub fn contains_cidr(&self, other: &Cidr) -> bool {
         other.len >= self.len && self.contains(other.network)
     }
+    /// Two prefixes share addresses (prefixes either nest or don't touch).
+    pub fn overlaps(&self, other: &Cidr) -> bool {
+        self.contains_cidr(other) || other.contains_cidr(self)
+    }
     /// First and last addresses a host may use: without the network and
     /// broadcast addresses on IPv4 (except /31 and /32), and without the
     /// subnet-router anycast address on IPv6 (except /127 and /128).
@@ -484,6 +488,16 @@ mod tests {
         assert_eq!(c("0.0.0.0/0").size(), 1 << 32);
         assert_eq!(c("::/0").size(), u128::MAX);
         assert_eq!(c("10.0.0.1/32").size(), 1);
+    }
+
+    #[test]
+    fn overlap_is_nesting_either_way() {
+        let a = parse_cidr("10.10.0.0/16").unwrap();
+        let b = parse_cidr("10.10.20.0/24").unwrap();
+        let c = parse_cidr("10.11.0.0/16").unwrap();
+        assert!(a.overlaps(&b) && b.overlaps(&a));
+        assert!(!a.overlaps(&c));
+        assert!(!a.overlaps(&parse_cidr("fd00::/8").unwrap()));
     }
 
     #[test]
