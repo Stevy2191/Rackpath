@@ -170,7 +170,13 @@ fn clean_options(kind: &str, v: &Value) -> AppResult<Value> {
         .as_object()
         .ok_or_else(|| AppError::bad("options must be an object"))?;
     let allowed: &[&str] = match kind {
-        "unifi" => &["site", "import_dhcp", "lease_snapshot", "remove_missing"],
+        "unifi" => &[
+            "site",
+            "import_dhcp",
+            "lease_snapshot",
+            "clients",
+            "remove_missing",
+        ],
         "windows_dhcp" => &["lease_snapshot", "dns_zones", "remove_missing"],
         "unifi_protect" | "unifi_access" => &["site", "remove_missing"],
         "zabbix" => &["remove_missing"],
@@ -192,7 +198,7 @@ fn clean_options(kind: &str, v: &Value) -> AppResult<Value> {
             return Err(AppError::bad("site is a UniFi site name such as default"));
         }
     }
-    for k in ["import_dhcp", "lease_snapshot", "remove_missing"] {
+    for k in ["import_dhcp", "lease_snapshot", "clients", "remove_missing"] {
         if o.get(k).is_some_and(|v| !v.is_boolean()) {
             return Err(AppError::bad(format!("{k} must be true or false")));
         }
@@ -539,6 +545,7 @@ pub async fn fetch(state: &AppState, i: &Integration) -> Result<Snapshot, String
                 site,
                 import_dhcp: i.opt_bool("import_dhcp", true),
                 lease_snapshot: i.opt_bool("lease_snapshot", false),
+                clients: i.opt_bool("clients", true),
             };
             unifi::fetch(&cfg).await
         }

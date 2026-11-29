@@ -448,6 +448,12 @@ async fn devices(
                 .await?,
                 None => vec![],
             };
+            // Or a device a scan found at one of its addresses.
+            let adopt = if adopt.is_empty() {
+                adopt_found(conn, t.project_id, d).await?
+            } else {
+                adopt
+            };
             if let [(id, code)] = adopt.as_slice() {
                 sqlx::query("UPDATE devices SET source_integration_id = ?, external_id = ?, source = 'integration' WHERE id = ?")
                     .bind(t.integration_id)
@@ -601,6 +607,52 @@ async fn rename_from_name(
         .execute(&mut *conn)
         .await?;
     Ok(Some(new))
+}
+
+/// A device a scan added at one of the source device's addresses: it takes
+/// over the source's name (instead of "Found at …") and, while still
+/// Miscellaneous, its type. Returns it when exactly one matches.
+async fn adopt_found(
+    conn: &mut SqliteConnection,
+    project_id: i64,
+    d: &SrcDevice,
+) -> AppResult<Vec<(i64, String)>> {
+    let mut found: Vec<(i64, String)> = Vec::new();
+    for ip in &d.ips {
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT d.id, d.code FROM devices d JOIN ip_addresses a ON a.device_id = d.id
+             WHERE d.project_id = ? AND d.found_by = 'scan' AND d.source_integration_id IS NULL AND a.address = ?",
+        )
+        .bind(project_id)
+        .bind(ip)
+        .fetch_all(&mut *conn)
+        .await?;
+        for r in rows {
+            if !found.contains(&r) {
+                found.push(r);
+            }
+        }
+    }
+    if let [(id, _)] = found.as_slice() {
+        sqlx::query(
+            "UPDATE devices SET name = COALESCE(?, name) WHERE id = ? AND name LIKE 'Found at %'",
+        )
+        .bind(&d.name)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(
+            "UPDATE devices SET device_type_id = (SELECT id FROM device_types WHERE project_id = ?1 AND key = ?2)
+             WHERE id = ?3 AND EXISTS (SELECT 1 FROM device_types WHERE project_id = ?1 AND key = ?2)
+               AND device_type_id = (SELECT id FROM device_types WHERE project_id = ?1 AND key = 'misc')",
+        )
+        .bind(project_id)
+        .bind(&d.type_key)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(found)
 }
 
 async fn set_device_facts(

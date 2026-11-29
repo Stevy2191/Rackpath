@@ -149,6 +149,10 @@ Add devices from a site, a rack, or **Devices** → **Add device**:
   notes are yours to fill in.
 - **Tags** (set up in project settings) group devices across sites.
 
+**Edit** on a device's page shows its name, type, **IP address** and status;
+change the IP there to move its address. Make and model, serial number,
+MAC, dates and notes are under *More details*.
+
 To put a device in a rack, use **Put it in a rack** on its page or in the
 Devices list, or click a free U on the rack. **Move** takes it to another
 rack, into a building without a rack, or back to just the site.

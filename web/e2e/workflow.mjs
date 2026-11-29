@@ -139,7 +139,7 @@ export default function (test, { base, shots }) {
     await dlg.getByLabel('Type').selectOption({ label: 'Printer' });
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByText(/and linked 10\.77\.0\.5 to it/).waitFor();
-    await page.locator('.kv').getByRole('link', { name: /PR01 · Office printer/ }).waitFor();
+    await page.locator('.kv').getByRole('link', { name: 'Office printer' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Create device' }).count(), 0);
   });
 
@@ -228,5 +228,16 @@ export default function (test, { base, shots }) {
     assert.match((await page.locator('.crumbs').innerText()).replace(/\s+/g, ' '), /Sites \/ Home/);
     await page.getByRole('table').getByText('Office desktop').waitFor();
     await page.getByRole('table').getByText('10.1.20.105').waitFor();
+
+    // The device's Edit dialog leads with name, type, IP address and status; its IP can change there.
+    await page.getByRole('table').getByText('Office desktop').click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const edit = page.getByRole('dialog');
+    assert.equal(await edit.getByLabel('IP address').inputValue(), '10.1.20.105');
+    assert.equal(await edit.getByLabel('Serial number').isVisible(), false, 'the rest is under More details');
+    await edit.getByLabel('IP address').fill('10.1.20.106');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.locator('.kv').getByText('10.1.20.106').waitFor();
   });
 }

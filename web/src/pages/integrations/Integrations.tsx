@@ -152,6 +152,7 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
   const [space, setSpace] = useState(existing?.space_id != null ? String(existing.space_id) : '');
   const [site, setSite] = useState(String(existing?.options.site ?? ''));
   const [importDhcp, setImportDhcp] = useState(existing?.options.import_dhcp !== false);
+  const [clients, setClients] = useState(existing?.options.clients !== false);
   const [leases, setLeases] = useState(!!existing?.options.lease_snapshot);
   const [removeMissing, setRemoveMissing] = useState(!!existing?.options.remove_missing);
   // Open the advanced part when something in it was changed from its default.
@@ -173,7 +174,10 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
       onSubmit={async () => {
         const options: Record<string, unknown> = {};
         if (unifi && site) options.site = site;
-        if (kind === 'unifi') options.import_dhcp = importDhcp;
+        if (kind === 'unifi') {
+          options.import_dhcp = importDhcp;
+          options.clients = clients;
+        }
         if (kind === 'unifi' || kind === 'windows_dhcp') options.lease_snapshot = leases;
         options.remove_missing = removeMissing;
         const body: Record<string, unknown> = {
@@ -229,6 +233,14 @@ function IntegrationForm({ projectId, existing, onClose, onSaved }: { projectId:
       </div>
       {remote && <Checkbox label="Check the server's certificate" hint="Untick only for a console with a self-signed certificate on a trusted network" checked={verifyTls} onChange={setVerifyTls} />}
       {kind === 'unifi' && <Checkbox label="Import DHCP ranges, DNS servers and fixed IPs" checked={importDhcp} onChange={setImportDhcp} />}
+      {kind === 'unifi' && (
+        <Checkbox
+          label="Add connected clients as devices"
+          hint="Phones, laptops, TVs… named as UniFi shows them, with MAC, maker and IP, in the site whose IP block holds them"
+          checked={clients}
+          onChange={setClients}
+        />
+      )}
       {remote && (
         <div className="grid-2">
           <Checkbox label="Sync automatically" checked={autoSync} onChange={setAutoSync} />
@@ -371,6 +383,7 @@ export function IntegrationPage() {
               ['Import token', windows ? (i.token_hint ? <span className="mono">{i.token_hint}</span> : 'none') : null],
               ['Site', i.options.site ? String(i.options.site) : null],
               ['DHCP', i.kind === 'unifi' ? (i.options.import_dhcp === false ? 'Not imported' : 'Ranges, DNS and fixed IPs imported') : null],
+              ['Clients', i.kind === 'unifi' ? (i.options.clients === false ? 'Not imported' : 'Added as devices') : null],
               ['Lease layer', i.options.lease_snapshot ? 'Kept' : null],
               ['Gone from the source', i.options.remove_missing ? 'Deleted at the next sync' : 'Kept, marked missing'],
               ['Automatic sync', !windows ? (i.auto_sync ? `Every ${i.sync_interval_minutes} minutes` : 'Off') : null],

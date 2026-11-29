@@ -3,8 +3,9 @@
 //! * **Network:** devices (gateways, switches, access points) with their
 //!   management IPs; networks with VLAN, subnet and gateway; and, unless
 //!   switched off, DHCP: each network's DHCP range and DNS servers, and
-//!   clients with a fixed IP as reservations. With "lease snapshot" on, the
-//!   connected clients become the lease layer.
+//!   clients with a fixed IP as reservations. Connected clients become
+//!   devices (unless switched off), named as UniFi shows them; with "lease
+//!   snapshot" on they're also the lease layer.
 //! * **Protect:** cameras. **Access:** hubs and readers.
 //!
 //! Auth: an API key (UniFi OS consoles, local address only) in `X-API-KEY`,
@@ -37,6 +38,8 @@ pub struct Config {
     pub site: String,
     pub import_dhcp: bool,
     pub lease_snapshot: bool,
+    /// Connected clients become devices.
+    pub clients: bool,
 }
 
 const PROTECT_ONLY: &str =
@@ -169,9 +172,14 @@ pub async fn fetch(cfg: &Config) -> Result<Snapshot, String> {
                 snap.wlans = map_wlans(&wlans, &networks);
                 snap.covers.wlans = true;
             }
-            if cfg.lease_snapshot {
+            if cfg.lease_snapshot || cfg.clients {
                 let clients = first_json(&sess, &[site_path(&sess, site, "stat/sta")]).await?;
-                snap.leases = Some(map_clients(&clients));
+                if cfg.clients {
+                    snap.devices.extend(map_client_devices(&clients));
+                }
+                if cfg.lease_snapshot {
+                    snap.leases = Some(map_clients(&clients));
+                }
             }
             Ok(snap)
         }
@@ -439,6 +447,60 @@ pub fn map_clients(v: &Value) -> Vec<SrcLease> {
         .collect()
 }
 
+/// What kind of thing a client probably is, from its name and maker.
+pub fn client_type(name: &str, vendor: &str) -> &'static str {
+    let n = name.to_ascii_lowercase();
+    let v = vendor.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    if has(&[
+        "iphone", "android", "galaxy", "pixel", "phone", "sm-s", "sm-g",
+    ]) {
+        "phone"
+    } else if has(&["macbook", "laptop", "notebook", "thinkpad"]) {
+        "laptop"
+    } else if has(&["tv", "roku", "chromecast", "firestick", "shield"]) {
+        "screen"
+    } else if has(&["printer", "laserjet", "officejet"]) || v.contains("brother") {
+        "printer"
+    } else if has(&["camera", "doorbell"]) {
+        "camera"
+    } else if has(&["desktop", "-pc", " pc", "imac", "workstation"]) {
+        "desktop"
+    } else {
+        "misc"
+    }
+}
+
+/// Connected clients as devices: named as UniFi shows them (the name
+/// someone gave it, else its hostname, else maker and MAC).
+pub fn map_client_devices(v: &Value) -> Vec<SrcDevice> {
+    list(v)
+        .iter()
+        .filter_map(|c| {
+            let m = s(c, "mac").and_then(|m| mac(&m))?;
+            let vendor = s(c, "oui").filter(|o| !o.trim().is_empty());
+            let tail = m[m.len().saturating_sub(5)..].to_string();
+            let name = s(c, "name")
+                .or(s(c, "hostname"))
+                .or(vendor.as_ref().map(|o| format!("{o} {tail}")))
+                .unwrap_or_else(|| m.clone());
+            Some(SrcDevice {
+                external_id: format!("client:{m}"),
+                type_key: client_type(&name, vendor.as_deref().unwrap_or_default()).to_string(),
+                name: text(Some(&name), 255),
+                hostname: text(s(c, "hostname").as_deref(), 255),
+                mac: Some(m),
+                ips: s(c, "ip").into_iter().collect(),
+                manufacturer: text(vendor.as_deref(), 100),
+                model: None,
+                serial: None,
+                firmware: None,
+                external_url: None,
+            })
+        })
+        .collect()
+}
+
 /// Protect cameras, from the integration API or the bootstrap document.
 pub fn map_cameras(v: &Value) -> Vec<SrcDevice> {
     let cams = match v.get("cameras").and_then(Value::as_array) {
@@ -619,6 +681,31 @@ mod tests {
         assert_eq!(r[0].name.as_deref(), Some("NAS"));
         let clients = json!({ "data": [ { "mac": "aa:bb:cc:00:00:02", "ip": "192.168.1.150", "hostname": "phone" }, { "mac": "x" } ]});
         assert_eq!(map_clients(&clients).len(), 1);
+    }
+
+    #[test]
+    fn clients_become_named_devices() {
+        let v = json!({ "data": [
+            { "mac": "02:00:00:00:00:01", "ip": "192.168.1.50", "name": "Office MacBook", "oui": "ExampleCo" },
+            { "mac": "02:00:00:00:00:02", "ip": "192.168.1.51", "hostname": "iPhone", "oui": "ExampleCo" },
+            { "mac": "02:00:00:00:ab:cd", "ip": "192.168.1.52", "oui": "Widget Electronics" },
+            { "mac": "02:00:00:00:00:04", "ip": "192.168.1.53", "name": "Den Roku TV" },
+            { "ip": "192.168.1.54" }
+        ]});
+        let d = map_client_devices(&v);
+        assert_eq!(d.len(), 4, "clients without a MAC are skipped");
+        assert_eq!(d[0].name.as_deref(), Some("Office MacBook"));
+        assert_eq!(d[0].type_key, "laptop");
+        assert_eq!(d[0].manufacturer.as_deref(), Some("ExampleCo"));
+        assert_eq!(d[0].external_id, "client:02:00:00:00:00:01");
+        assert_eq!(d[0].ips, vec!["192.168.1.50".to_string()]);
+        assert_eq!(d[1].type_key, "phone");
+        assert_eq!(
+            d[2].name.as_deref(),
+            Some("Widget Electronics ab:cd"),
+            "maker and MAC when nameless"
+        );
+        assert_eq!(d[3].type_key, "screen");
     }
 
     #[test]

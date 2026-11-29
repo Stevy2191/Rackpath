@@ -92,6 +92,7 @@ pub struct DeviceRow {
     pub site_name: Option<String>,
     /// Its main IP address (primary first, then the lowest).
     pub ip: Option<String>,
+    pub ip_id: Option<i64>,
     /// Names of its building and rack, for display.
     pub building_name: Option<String>,
     pub rack_name: Option<String>,
@@ -113,6 +114,8 @@ macro_rules! device_select {
          COALESCE(sl.site_id, d.site_id) AS site_id, st.name AS site_name, \
          (SELECT a.address FROM ip_addresses a WHERE a.device_id = d.id \
           ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip, \
+         (SELECT a.id FROM ip_addresses a WHERE a.device_id = d.id \
+          ORDER BY a.role <> 'primary', a.family, a.addr_bin LIMIT 1) AS ip_id, \
          sl.name AS building_name, (SELECT k.name FROM racks k WHERE k.id = s.rack_id) AS rack_name, \
          d.found_by, d.new_since \
          FROM devices d JOIN device_types dt ON dt.id = d.device_type_id \
@@ -139,14 +142,11 @@ impl DeviceRow {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "id": self.id, "project_id": self.project_id, "code": self.code, "name": self.name, "path": self.path,
             "device_type": { "id": self.device_type_id, "key": self.type_key, "label": self.type_label, "prefix": self.type_prefix },
             "placement": self.placement(),
             "site": self.site_id.map(|id| json!({ "id": id, "name": self.site_name })),
-            "ip": self.ip,
-            "building_name": self.building_name, "rack_name": self.rack_name,
-            "found_by": self.found_by, "new_since": self.new_since,
             "u_height": self.u_height_half.map(|h| h as f64 / 2.0), "depth": self.depth,
             "manufacturer": self.manufacturer, "model": self.model, "serial_number": self.serial_number,
             "asset_tag": self.asset_tag, "purchase_date": self.purchase_date, "warranty_expiry": self.warranty_expiry,
@@ -158,7 +158,15 @@ impl DeviceRow {
             "source_integration_id": self.source_integration_id, "missing_from_source_at": self.missing_from_source_at,
             "external_url": self.external_url,
             "tags": self.tags.as_deref().and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or(json!([])), "created_at": self.created_at, "updated_at": self.updated_at,
-        })
+        });
+        // Display and review facts (kept out of the big json! above).
+        v["ip"] = json!(self.ip);
+        v["ip_id"] = json!(self.ip_id);
+        v["building_name"] = json!(self.building_name);
+        v["rack_name"] = json!(self.rack_name);
+        v["found_by"] = json!(self.found_by);
+        v["new_since"] = json!(self.new_since);
+        v
     }
 
     /// Values compared for the audit log.
@@ -168,6 +176,7 @@ impl DeviceRow {
             o.remove("updated_at");
             o.remove("created_at");
             o.remove("ip");
+            o.remove("ip_id");
             o.remove("building_name");
             o.remove("rack_name");
             o.remove("device_type");

@@ -217,8 +217,8 @@ export function AddressTable({ rows, projectId, onOpen }: { rows: IpAddress[]; p
           render: (a) =>
             a.device_id ? (
               <Link to={a.port_id ? link.port(projectId, a.port_id) : link.device(projectId, a.device_id)} onClick={(e) => e.stopPropagation()}>
-                {(a.port_path ?? a.device_path ?? '').split('/').slice(-2).join(' ')}
-                {a.device_name && <span className="muted"> · {a.device_name}</span>}
+                {a.device_name ?? (a.device_path ?? '').split('/').pop()}
+                {a.port_path && <span className="muted"> · port {a.port_path.split('/').pop()}</span>}
               </Link>
             ) : (
               <span className="muted">—</span>

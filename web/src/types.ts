@@ -215,8 +215,9 @@ export interface Device {
   placement: Placement;
   /** The site it belongs to: its building's, or its own. */
   site: { id: number; name: string } | null;
-  /** Its main IP address. */
+  /** Its main IP address, and that address's id. */
   ip: string | null;
+  ip_id?: number | null;
   building_name?: string | null;
   rack_name?: string | null;
   /** Added by a scan or an integration, and since when it waits to be checked. */

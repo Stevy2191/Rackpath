@@ -69,7 +69,7 @@ export default function (test, { base, shots, allow }) {
     await page.goto(`${base}/p/${s.pid}/integrations`);
     await page.getByRole('button', { name: 'Add integration' }).click();
     const dlg = page.getByRole('dialog');
-    await dlg.getByLabel('Name').fill('Lab UniFi');
+    await dlg.getByLabel('Name', { exact: true }).fill('Lab UniFi');
     await dlg.getByLabel('Address', { exact: true }).fill('https://127.0.0.1:9');
     await dlg.getByLabel('API key').fill('not-a-real-key');
     await page.getByRole('button', { name: 'Save' }).click();
