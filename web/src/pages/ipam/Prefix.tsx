@@ -262,6 +262,24 @@ interface FreeRun {
   in_pool: boolean;
 }
 
+/** Free runs for display: static ones as they are (each is a block you can
+ * use), DHCP ones merged into one row per pool, since DHCP hands those out
+ * by itself and the gaps between them don't matter. */
+export function groupFreeRuns(runs: FreeRun[]): (FreeRun & { spread?: boolean })[] {
+  const out: (FreeRun & { spread?: boolean })[] = [];
+  for (const r of runs) {
+    const last = out[out.length - 1];
+    if (r.in_pool && last?.in_pool) {
+      last.end = r.end;
+      last.count = Number(last.count) + Number(r.count);
+      last.spread = true;
+    } else {
+      out.push({ ...r });
+    }
+  }
+  return out;
+}
+
 /** Free addresses as runs: outside the DHCP pools (for static use) and
  * inside them (DHCP will hand those out). */
 function FreeAddresses({ prefixId, version, canEdit, onUse }: { prefixId: number; version: number; canEdit?: boolean; onUse: (address: string) => void }) {
@@ -285,14 +303,23 @@ function FreeAddresses({ prefixId, version, canEdit, onUse }: { prefixId: number
             <Empty title="No free addresses" />
           ) : (
             <Table
-              rows={free.data.runs}
+              rows={groupFreeRuns(free.data.runs)}
               rowKey={(r) => r.start}
               columns={[
-                { key: 'range', label: 'Free', render: (r) => <span className="mono">{r.start === r.end ? r.start : `${r.start} – ${r.end}`}</span> },
-                { key: 'count', label: 'Addresses', render: (r) => String(r.count), className: 'num' },
-                { key: 'where', label: 'Where', render: (r) => (r.in_pool ? <Badge tone="info">DHCP pool</Badge> : <Badge tone="ok">static use</Badge>) },
+                {
+                  key: 'range',
+                  label: 'Free',
+                  render: (r) => (
+                    <>
+                      <span className="mono">{r.start === r.end ? r.start : `${r.start} – ${r.end}`}</span>
+                      {r.spread && <div className="small muted">spread through the pool, between addresses in use</div>}
+                    </>
+                  ),
+                },
+                { key: 'count', label: 'Free', render: (r) => String(r.count), className: 'num' },
+                { key: 'where', label: 'For', render: (r) => (r.in_pool ? <Badge tone="info">DHCP hands these out</Badge> : <Badge tone="ok">static use</Badge>) },
                 ...(canEdit
-                  ? [{ key: 'use', label: '', render: (r: FreeRun) => <Button variant="ghost" onClick={() => onUse(r.start)}>Use {r.start}</Button> }]
+                  ? [{ key: 'use', label: '', render: (r: FreeRun) => (r.in_pool ? null : <Button variant="ghost" onClick={() => onUse(r.start)}>Use {r.start}</Button>) }]
                   : []),
               ]}
             />

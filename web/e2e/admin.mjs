@@ -81,6 +81,12 @@ export default function (test, { base, shots }) {
       await p.getByRole('heading', { name: 'Projects' }).waitFor();
       await p.getByText('Acme Corp', { exact: true }).waitFor();
       assert.equal(await p.getByRole('link', { name: 'Users' }).count(), 0, 'not an admin');
+      // A page in a project bob can't see (e.g. left open by someone else) sends him to his projects.
+      const theirs = await p.request.get(`${base}/api/projects`).then((r) => r.json());
+      const hidden = Math.max(0, ...theirs.map((x) => x.id)) + 1000;
+      await p.goto(`${base}/p/${hidden}/devices/1`);
+      await p.waitForURL(/\/projects$/);
+      await p.getByText('That project doesn’t exist or you don’t have access to it.').waitFor();
     });
   });
 

@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LayoutDashboard, LayoutTemplate, Settings, Plug, Share2, LogOut, MapPin, Network, Server, Waypoints, Moon, Sun, UserCircle2, FolderKanban, Users, History } from 'lucide-react';
 import { api } from '../api';
@@ -41,21 +41,22 @@ export const projectNav: { to: string; label: string; icon: ReactNode; end?: boo
 // The project last opened, remembered in this browser so the sidebar keeps
 // it while you're on an account-wide page (projects, users, activity, your
 // account).
-const LAST_PROJECT = 'rackpath.lastProject';
+// Kept per user: someone else signing in on this browser starts fresh.
+const lastProjectKey = (userId: number | undefined) => `rackpath.lastProject.${userId ?? 0}`;
 
-function rememberedProject(): number | undefined {
+function rememberedProject(userId: number | undefined): number | undefined {
   try {
-    const v = Number(localStorage.getItem(LAST_PROJECT));
+    const v = Number(localStorage.getItem(lastProjectKey(userId)));
     return Number.isInteger(v) && v > 0 ? v : undefined;
   } catch {
     return undefined;
   }
 }
 
-function rememberProject(id: number | undefined) {
+function rememberProject(userId: number | undefined, id: number | undefined) {
   try {
-    if (id === undefined) localStorage.removeItem(LAST_PROJECT);
-    else localStorage.setItem(LAST_PROJECT, String(id));
+    if (id === undefined) localStorage.removeItem(lastProjectKey(userId));
+    else localStorage.setItem(lastProjectKey(userId), String(id));
   } catch {
     /* storage unavailable */
   }
@@ -81,19 +82,22 @@ export function Shell() {
   const rights = pid ? projectRights(me, pid) : { write: false, manage: false };
   // The project the sidebar shows: the open one, or else the last one opened
   // (if it still exists and you can still see it).
-  const [lastPid, setLastPid] = useState(rememberedProject);
+  const [lastPid, setLastPid] = useState(() => rememberedProject(me?.user.id));
   useEffect(() => {
     if (project && project.id !== lastPid) {
       setLastPid(project.id);
-      rememberProject(project.id);
+      rememberProject(me?.user.id, project.id);
     }
-  }, [project, lastPid]);
+  }, [project, lastPid, me?.user.id]);
   const sideProject = project ?? projects.data?.find((p) => p.id === lastPid);
 
   let body: ReactNode = <Outlet />;
   if (pid !== undefined) {
-    if ((projects.loading && !projects.data) || (!project && retried.current !== pid)) body = <Spinner />;
-    else if (!project) body = <ErrorBox error={projects.error || 'That project doesn’t exist or you can’t see it.'} />;
+    if ((projects.loading && !project) || (!project && retried.current !== pid)) body = <Spinner />;
+    else if (!project && projects.error) body = <ErrorBox error={projects.error} onRetry={projects.reload} />;
+    // A link to a project you can't see (e.g. the page someone else left
+    // open when you signed in): go to your projects instead.
+    else if (!project) body = <Navigate to="/projects" replace state={{ notice: 'That project doesn’t exist or you don’t have access to it.' }} />;
     else
       body = (
         <Ctx.Provider
@@ -122,7 +126,7 @@ export function Shell() {
               } else {
                 // "All projects": forget the last project too.
                 setLastPid(undefined);
-                rememberProject(undefined);
+                rememberProject(me?.user.id, undefined);
                 nav('/projects');
               }
             }}
