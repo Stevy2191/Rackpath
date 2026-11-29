@@ -192,7 +192,10 @@ async fn unifi_network_with_dhcp() {
         .post(&c, &format!("/api/integrations/{iid}/test"), json!({}))
         .await;
     assert_eq!(t["ok"], true, "{t}");
-    assert_eq!(t["devices"], 2);
+    assert_eq!(
+        t["devices"], 3,
+        "two network devices and one connected client"
+    );
 
     // A dry run changes nothing.
     let (_, dry) = app
@@ -207,15 +210,40 @@ async fn unifi_network_with_dhcp() {
     let (_, pre) = app.get(&c, &format!("/api/projects/{p}/prefixes")).await;
     assert_eq!(pre["prefixes"].as_array().unwrap().len(), 0);
 
+    // A device a scan found at the client's address is taken over, not duplicated.
+    let (_, found) = app
+        .post(
+            &c,
+            &format!("/api/projects/{p}/devices"),
+            json!({ "device_type": "misc", "name": "Found at 192.168.1.150" }),
+        )
+        .await;
+    post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/addresses"),
+        json!({ "address": "192.168.1.150", "device_id": found["id"] }),
+    )
+    .await;
+    sqlx::query("UPDATE devices SET found_by = 'scan', new_since = updated_at WHERE id = ?")
+        .bind(found["id"].as_i64().unwrap())
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
     let (s, r) = app
         .post(&c, &format!("/api/integrations/{iid}/sync"), json!({}))
         .await;
     assert_eq!(s, StatusCode::OK, "{r}");
     assert_eq!(r["counts"]["device"]["created"], 1, "{r}");
     assert_eq!(
-        r["counts"]["device"]["updated"], 1,
-        "the hand-made switch was adopted"
+        r["counts"]["device"]["updated"], 2,
+        "the hand-made switch and the scanned device were adopted"
     );
+    let (_, phone) = app.get(&c, &format!("/api/devices/{}", found["id"])).await;
+    assert_eq!(phone["name"], "phone", "named as UniFi shows the client");
+    assert_eq!(phone["device_type"]["key"], "phone");
+    assert_eq!(phone["source"], "integration");
     assert_eq!(r["vlans_created"], 1);
     assert_eq!(r["leases"], 1);
 
@@ -401,7 +429,10 @@ async fn big_changes_are_held_for_approval() {
     let (_, r) = app
         .post(&c, &format!("/api/integrations/{iid}/sync"), json!({}))
         .await;
-    assert_eq!(r["counts"]["device"]["created"], 12, "{r}");
+    assert_eq!(
+        r["counts"]["device"]["created"], 13,
+        "12 access points and a client: {r}"
+    );
 
     // The source suddenly reports almost nothing: held.
     mock.data.lock().unwrap()["devices"] = json!([]);
@@ -413,7 +444,7 @@ async fn big_changes_are_held_for_approval() {
         .get(&c, &format!("/api/projects/{p}/devices?unplaced=true"))
         .await;
     let missing = devs["devices"].as_array().unwrap().len();
-    assert_eq!(missing, 12);
+    assert_eq!(missing, 13, "the access points and the client stay");
     let (_, list) = app
         .get(&c, &format!("/api/projects/{p}/integrations"))
         .await;

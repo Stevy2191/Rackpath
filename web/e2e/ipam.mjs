@@ -70,6 +70,8 @@ export default function (test, { base, shots, allow }) {
     assert.equal(await page.locator('.ip-grid .cell.gateway').count(), 1);
 
     await page.getByRole('button', { name: 'Next free address' }).click();
+    // DNS and the rest are under More details.
+    await page.getByRole('dialog').getByText(/^More details/).click();
     await page.getByRole('dialog').getByLabel('DNS name').fill('printer1.acme.lan');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByText('Documented 10.30.5.2').waitFor();
@@ -92,8 +94,10 @@ export default function (test, { base, shots, allow }) {
     const dlg = page.getByRole('dialog');
     assert.equal(await dlg.getByLabel('Address', { exact: true }).inputValue(), '10.30.5.10');
     await dlg.getByLabel('Find a device').fill('SW20');
-    await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select option')].some((o) => o.textContent.endsWith('SW20')));
-    await dlg.getByLabel('Device', { exact: true }).selectOption({ label: 'HQ / F1 / SR1 / RK02 / SW20' });
+    // Devices are listed by name: SW20 is the Access switch.
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select option')].some((o) => o.textContent === 'Access switch'));
+    await dlg.getByLabel('Device', { exact: true }).selectOption({ label: 'Access switch' });
+    await dlg.getByText(/^More details/).click();
     await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select option')].some((o) => o.textContent === '2'));
     await dlg.getByLabel('Port').selectOption({ label: '2' });
     await page.getByRole('button', { name: 'Save' }).click();
@@ -101,7 +105,7 @@ export default function (test, { base, shots, allow }) {
     await page.getByRole('tab', { name: /Addresses/ }).click();
     await page.getByRole('link', { name: '10.30.5.10' }).click();
     await page.getByRole('heading', { level: 1, name: '10.30.5.10' }).waitFor();
-    assert.match(await page.locator('.kv').innerText(), /SW20/);
+    assert.match(await page.locator('.kv').innerText(), /Device\s+Access switch\s+Port\s+2/);
     await page.getByRole('link', { name: '2', exact: true }).waitFor();
   });
 

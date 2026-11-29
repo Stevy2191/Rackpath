@@ -43,10 +43,16 @@ them (never their secrets).
 
 What UniFi's records become:
 
-- devices are named and **coded from their UniFi names** (`LIVING-ROOM-AP`)
-  go to the site whose IP block holds their address (or the project's only
-  site), marked **New** until you check them; put them in racks yourself
-  where you want;
+- devices (gateways, switches, access points) are named and **coded from
+  their UniFi names** (`LIVING-ROOM-AP`);
+- **connected clients** (phones, laptops, TVs…) become devices too, named
+  as UniFi shows them, with their MAC, maker and IP, and a type guessed from
+  the name (phone, laptop, screen, printer…). Untick *Add connected clients
+  as devices* to leave them out. A device a scan already found at a client's
+  address is taken over (it gets the client's name), not duplicated;
+- all of them go to the site whose IP block holds their address (or the
+  project's only site), marked **New** until you check them; put them in
+  racks yourself where you want;
 - each network becomes a **VLAN** and a **prefix** with its gateway, and its
   DHCP range becomes a **DHCP pool**;
 - a client with a fixed IP becomes a **DHCP reservation** if the IP is

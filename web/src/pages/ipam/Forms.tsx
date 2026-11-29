@@ -135,7 +135,22 @@ export function RangeForm({ prefixId, existing, onClose, onSaved }: { prefixId: 
 }
 
 /** A device and optionally one of its ports. */
-function DevicePortPicker({ projectId, deviceId, portId, onChange }: { projectId: number; deviceId: string; portId: string; onChange: (device: string, port: string) => void }) {
+function DevicePortPicker({
+  projectId,
+  deviceId,
+  portId,
+  currentName,
+  showPort = true,
+  onChange,
+}: {
+  projectId: number;
+  deviceId: string;
+  portId: string;
+  /** The linked device's name, shown before the search has loaded it. */
+  currentName?: string | null;
+  showPort?: boolean;
+  onChange: (device: string, port: string) => void;
+}) {
   const [q, setQ] = useState('');
   const [devices, setDevices] = useState<Device[]>([]);
   const [ports, setPorts] = useState<ListedPort[]>([]);
@@ -154,19 +169,19 @@ function DevicePortPicker({ projectId, deviceId, portId, onChange }: { projectId
   const current = devices.find((d) => String(d.id) === deviceId);
   return (
     <>
-      <TextField label="Find a device" placeholder="Code, name, hostname…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <TextField label="Find a device" placeholder="Name, hostname, MAC…" value={q} onChange={(e) => setQ(e.target.value)} />
       <SelectField
         label="Device"
-        hint="Optional: the device documented in Rackpath that uses this address"
+        hint="The device that uses this address (optional)"
         value={deviceId}
         onChange={(e) => onChange(e.target.value, '')}
         options={[
           { value: '', label: 'None' },
-          ...(deviceId && !current ? [{ value: deviceId, label: 'Current device' }] : []),
-          ...devices.map((d) => ({ value: String(d.id), label: d.path.split('/').slice(1).join(' / ') })),
+          ...(deviceId && !current ? [{ value: deviceId, label: currentName ?? 'Current device' }] : []),
+          ...devices.map((d) => ({ value: String(d.id), label: `${d.name ?? d.code}${d.site ? ` · ${d.site.name}` : ''}` })),
         ]}
       />
-      {deviceId && (
+      {showPort && deviceId && (
         <SelectField
           label="Port"
           value={portId}
@@ -175,6 +190,22 @@ function DevicePortPicker({ projectId, deviceId, portId, onChange }: { projectId
         />
       )}
     </>
+  );
+}
+
+/** The port on a device an address is on. */
+function PortOnly({ deviceId, portId, onChange }: { deviceId: string; portId: string; onChange: (port: string) => void }) {
+  const [ports, setPorts] = useState<ListedPort[]>([]);
+  useEffect(() => {
+    api.get<{ ports: ListedPort[] }>(`/api/devices/${deviceId}/ports`).then((r) => setPorts(r.ports.filter((p) => p.medium !== 'power')), () => setPorts([]));
+  }, [deviceId]);
+  return (
+    <SelectField
+      label="Port"
+      value={portId}
+      onChange={(e) => onChange(e.target.value)}
+      options={[{ value: '', label: 'Not on a particular port' }, ...ports.map((p) => ({ value: String(p.id), label: `${p.code}${p.interface_name ? ` (${p.interface_name})` : ''}` }))]}
+    />
   );
 }
 
@@ -232,7 +263,7 @@ export function AddressForm({
       }}
     >
       <Warnings items={warnings} />
-      <div className="grid-3">
+      <div className="grid-2">
         <TextField
           label="Address"
           className="input mono"
@@ -240,20 +271,28 @@ export function AddressForm({
           hint={!existing && prefixId ? 'Blank takes the next free one' : undefined}
           {...f.bind('address')}
         />
-        <SelectField label="Role" {...f.bind('role')} options={ADDRESS_ROLES.map((r) => ({ value: r, label: r === 'vip' ? 'Virtual IP' : cap(r) }))} />
+        <TextField label="Description" placeholder="What uses it, e.g. Office printer" {...f.bind('description')} />
         <DevicePortPicker
           projectId={projectId}
           deviceId={v.device_id}
           portId={v.port_id}
+          currentName={existing?.device_name}
+          showPort={false}
           onChange={(d, p) => f.setValues((s) => ({ ...s, device_id: d, port_id: p }))}
         />
-        <TextField label="DNS name" placeholder="host.example.lan" {...f.bind('dns_name')} />
-        <TextField label="DNS aliases" hint="Comma-separated" {...f.bind('dns_aliases')} />
-        <TextField label="MAC address" className="input mono" {...f.bind('mac')} />
-        <TextField label="Description" {...f.bind('description')} />
       </div>
-      <Checkbox label="DHCP reservation" checked={v.dhcp_reservation} onChange={(c) => f.set('dhcp_reservation', c)} />
-      <TextArea label="Notes" {...f.bind('notes')} />
+      <details className="more" open={!!existing && !!(existing.port_id || existing.mac || existing.dns_aliases.length || existing.dhcp_reservation || existing.notes || existing.role !== 'primary')}>
+        <summary>More details (optional): DNS, MAC, port, role, DHCP reservation, notes</summary>
+        <div className="grid-3">
+          <TextField label="DNS name" placeholder="host.example.lan" {...f.bind('dns_name')} />
+          <TextField label="DNS aliases" hint="Comma-separated" {...f.bind('dns_aliases')} />
+          <TextField label="MAC address" className="input mono" {...f.bind('mac')} />
+          <SelectField label="Role" {...f.bind('role')} options={ADDRESS_ROLES.map((r) => ({ value: r, label: r === 'vip' ? 'Virtual IP' : cap(r) }))} />
+          {v.device_id && <PortOnly deviceId={v.device_id} portId={v.port_id} onChange={(p) => f.set('port_id', p)} />}
+        </div>
+        <Checkbox label="DHCP reservation" checked={v.dhcp_reservation} onChange={(c) => f.set('dhcp_reservation', c)} />
+        <TextArea label="Notes" {...f.bind('notes')} />
+      </details>
     </FormModal>
   );
 }
