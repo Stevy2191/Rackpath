@@ -58,6 +58,11 @@ pub struct PortRow {
     pub outlet_group: Option<i64>,
     #[serde(deserialize_with = "int_bool")]
     pub from_template: bool,
+    /// The end device this port connects to (see migration 0019).
+    #[serde(default)]
+    pub attached_device_id: Option<i64>,
+    #[serde(default)]
+    pub attached_device_name: Option<String>,
     pub notes: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -71,7 +76,8 @@ pub struct PortRow {
 macro_rules! port_select {
     () => {
         "SELECT o.id, o.device_id, o.code, o.face, o.role, o.requires_permanent, o.medium, o.connector, o.transceiver, \
-         o.fiber_mode, o.sort_order, o.interface_name, o.speed, o.poe, o.description, o.mac, o.wlan_id, o.outlet_group, o.from_template, o.notes, \
+         o.fiber_mode, o.sort_order, o.interface_name, o.speed, o.poe, o.description, o.mac, o.wlan_id, o.outlet_group, o.from_template, \
+         o.attached_device_id, (SELECT COALESCE(ad.name, ad.code) FROM devices ad WHERE ad.id = o.attached_device_id) AS attached_device_name, o.notes, \
          o.created_at, o.updated_at, s.path, s.project_id, s.room_id \
          FROM ports o JOIN search_entries s ON s.kind = 'port' AND s.ref_id = o.id "
     };
@@ -87,7 +93,10 @@ macro_rules! port_json_list {
              'role', o.role, 'requires_permanent', o.requires_permanent, 'medium', o.medium, 'connector', o.connector, \
              'transceiver', o.transceiver, 'fiber_mode', o.fiber_mode, 'sort_order', o.sort_order, \
              'interface_name', o.interface_name, 'speed', o.speed, 'poe', o.poe, 'description', o.description, \
-             'mac', o.mac, 'wlan_id', o.wlan_id, 'outlet_group', o.outlet_group, 'from_template', o.from_template, 'notes', o.notes, 'created_at', o.created_at, \
+             'mac', o.mac, 'wlan_id', o.wlan_id, 'outlet_group', o.outlet_group, 'from_template', o.from_template, \
+             'attached_device_id', o.attached_device_id, \
+             'attached_device_name', (SELECT COALESCE(ad.name, ad.code) FROM devices ad WHERE ad.id = o.attached_device_id), \
+             'notes', o.notes, 'created_at', o.created_at, \
              'updated_at', o.updated_at, 'path', s.path, 'project_id', s.project_id, 'room_id', s.room_id) \
              ORDER BY ",
             $order,
@@ -136,7 +145,7 @@ impl PortRow {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "id": self.id, "device_id": self.device_id, "code": self.code, "path": self.path,
             "face": self.face, "role": self.role, "requires_permanent": self.requires_permanent,
             "medium": self.medium, "connector": self.connector, "transceiver": self.transceiver,
@@ -144,7 +153,10 @@ impl PortRow {
             "speed": self.speed, "effective_speed": self.media(Side::Front).speed(), "poe": self.poe,
             "description": self.description, "mac": self.mac, "wlan_id": self.wlan_id, "outlet_group": self.outlet_group, "from_template": self.from_template, "notes": self.notes,
             "created_at": self.created_at, "updated_at": self.updated_at,
-        })
+        });
+        v["attached_device_id"] = json!(self.attached_device_id);
+        v["attached_device_name"] = json!(self.attached_device_name);
+        v
     }
 
     fn audit_view(&self) -> Value {
@@ -394,6 +406,187 @@ pub async fn get_one(
     let mut v = serde_json::to_value(&listed[0]).map_err(|e| AppError::internal(e.to_string()))?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
     Ok(Json(v))
+}
+
+// ---------------------------------------------------------------- end devices
+
+#[derive(Deserialize)]
+pub struct AttachBody {
+    /// The end device; null disconnects it.
+    device_id: Option<i64>,
+}
+
+/// Records the end device a port connects to (or clears it).
+pub async fn set_attached(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<RequestCtx>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+    JsonBody(body): JsonBody<AttachBody>,
+) -> AppResult<Json<Value>> {
+    let mut tx = state.pool.begin().await?;
+    let port = load_port(&mut tx, id).await?;
+    let placed = hierarchy::get(&mut tx, ScopeType::Device, port.device_id).await?;
+    require(&current, Action::Write, &placed.chain)?;
+    if port.medium == "power" {
+        return Err(AppError::bad(
+            "Power outlets are connected with power cords",
+        ));
+    }
+    let name = match body.device_id {
+        Some(d) => {
+            if d == port.device_id {
+                return Err(AppError::bad("A port can't connect to its own device"));
+            }
+            let row: Option<(i64, String)> =
+                sqlx::query_as("SELECT project_id, COALESCE(name, code) FROM devices WHERE id = ?")
+                    .bind(d)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+            match row {
+                Some((p, n)) if p == placed.project_id => Some(n),
+                Some(_) => return Err(AppError::bad("That device belongs to another project")),
+                None => return Err(AppError::bad("Device not found")),
+            }
+        }
+        None => None,
+    };
+    if body.device_id == port.attached_device_id {
+        return Ok(Json(load_port(&mut tx, id).await?.to_json()));
+    }
+    // An end device is on one switch port at a time: plugging it in here
+    // unplugs it from wherever it was.
+    if let Some(d) = body.device_id {
+        let elsewhere: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM ports WHERE attached_device_id = ? AND id <> ?")
+                .bind(d)
+                .bind(id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for other in elsewhere {
+            let o = load_port(&mut tx, other).await?;
+            let chain = hierarchy::get(&mut tx, ScopeType::Device, o.device_id).await?;
+            require(&current, Action::Write, &chain.chain)?;
+            sqlx::query("UPDATE ports SET attached_device_id = NULL, updated_at = ? WHERE id = ?")
+                .bind(now_ts())
+                .bind(other)
+                .execute(&mut *tx)
+                .await?;
+            audit::record(
+                &mut tx,
+                &ctx,
+                Some(current.actor_ref()),
+                Entry::new("disconnect", "port", Some(other))
+                    .path(o.path)
+                    .project(Some(placed.project_id))
+                    .changes(json!({
+                        "end_device": [name, Value::Null],
+                        "end_device_id": [d, Value::Null],
+                        "moved_to_port": port.path,
+                    })),
+            )
+            .await?;
+        }
+    }
+    sqlx::query("UPDATE ports SET attached_device_id = ?, updated_at = ? WHERE id = ?")
+        .bind(body.device_id)
+        .bind(now_ts())
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        &ctx,
+        Some(current.actor_ref()),
+        Entry::new(
+            if body.device_id.is_some() {
+                "connect"
+            } else {
+                "disconnect"
+            },
+            "port",
+            Some(id),
+        )
+        .path(port.path.clone())
+        .project(Some(placed.project_id))
+        .changes(json!({
+            "end_device": [port.attached_device_name, name],
+            "end_device_id": [port.attached_device_id, body.device_id],
+        })),
+    )
+    .await?;
+    let out = load_port(&mut tx, id).await?.to_json();
+    tx.commit().await?;
+    Ok(Json(out))
+}
+
+/// Devices the switch has seen on this port: addresses whose "last seen
+/// port" (from an SNMP device's MAC table, e.g. "core-sw Gi1/0/4") names
+/// this port, on this switch.
+pub async fn seen_on_port(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> AppResult<Json<Value>> {
+    let mut conn = state.pool.acquire().await?;
+    let port = load_port(&mut conn, id).await?;
+    let placed = hierarchy::get(&mut conn, ScopeType::Device, port.device_id).await?;
+    require(&current, Action::Read, &placed.chain)?;
+    // How SNMP names this switch: its sysName (often its hostname or name)
+    // or the SNMP device's name in Rackpath when that polls the switch's IP.
+    let mut switch_names: Vec<String> =
+        sqlx::query_as::<_, (Option<String>, Option<String>, String)>(
+            "SELECT name, hostname, code FROM devices WHERE id = ?",
+        )
+        .bind(port.device_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map(|(n, h, c)| [n, h, Some(c)].into_iter().flatten().collect())?;
+    let polled_as: Vec<String> = sqlx::query_scalar(
+        "SELECT s.name FROM snmp_sources s JOIN ip_addresses a ON a.address = s.host
+         WHERE a.device_id = ? AND s.project_id = ?",
+    )
+    .bind(port.device_id)
+    .bind(placed.project_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    switch_names.extend(polled_as);
+    let mut port_names = vec![port.code.clone()];
+    port_names.extend(port.interface_name.clone());
+    // Bulk-added ports are zero-padded ("03"); switches say "3".
+    if let Ok(n) = port.code.parse::<u32>() {
+        port_names.push(n.to_string());
+    }
+    let mut wanted: Vec<String> = Vec::new();
+    for s in &switch_names {
+        for p in &port_names {
+            wanted.push(format!("{s} {p}").to_lowercase());
+        }
+    }
+    #[derive(FromRow)]
+    struct Seen {
+        device_id: i64,
+        name: String,
+        address: String,
+        last_seen_port: String,
+        last_seen_at: Option<String>,
+    }
+    let rows: Vec<Seen> = sqlx::query_as(
+        "SELECT d.id AS device_id, COALESCE(d.name, d.code) AS name, a.address, a.last_seen_port, a.last_seen_at
+         FROM ip_addresses a JOIN devices d ON d.id = a.device_id
+         WHERE a.project_id = ? AND a.last_seen_port IS NOT NULL AND d.id <> ?
+         ORDER BY a.last_seen_at DESC",
+    )
+    .bind(placed.project_id)
+    .bind(port.device_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let seen: Vec<Value> = rows
+        .into_iter()
+        .filter(|r| wanted.contains(&r.last_seen_port.to_lowercase()))
+        .map(|r| json!({ "device_id": r.device_id, "name": r.name, "address": r.address, "seen_as": r.last_seen_port, "last_seen_at": r.last_seen_at }))
+        .collect();
+    Ok(Json(json!({ "seen": seen })))
 }
 
 // ---------------------------------------------------------------- writing

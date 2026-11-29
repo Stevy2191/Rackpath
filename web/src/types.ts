@@ -223,6 +223,8 @@ export interface Device {
   /** Added by a scan or an integration, and since when it waits to be checked. */
   found_by?: 'scan' | 'integration' | null;
   new_since?: string | null;
+  /** The switch port it's plugged into, when someone recorded it. */
+  attached_to?: { port_id: number; port: string; device_id: number; device_name: string } | null;
   u_height: number | null;
   depth: 'half' | 'full' | null;
   manufacturer: string | null;
@@ -314,6 +316,9 @@ export interface ListedPort extends Port {
   vlans: { id: number; vid: number; name: string; mode: 'untagged' | 'tagged' }[];
   chain_state: ChainState;
   can_edit?: boolean;
+  /** The end device plugged into this port (a PC, a phone, an AP). */
+  attached_device_id?: number | null;
+  attached_device_name?: string | null;
 }
 
 export type TraceHop =

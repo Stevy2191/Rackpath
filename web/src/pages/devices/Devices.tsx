@@ -300,6 +300,7 @@ export function DevicePage() {
                   ['Site', d.site && <Link to={link.site(project.id, d.site.id)}>{d.site.name}</Link>],
                   ['Rack or building', d.placement.type === 'unplaced' ? (d.can_edit ? <Button variant="ghost" icon={<ArrowDownToLine size={14} />} onClick={() => setModal('place')}>Put it in a rack</Button> : null) : <PlacementText d={d} projectId={project.id} />],
                   ['IP address', d.ip && <span className="mono">{d.ip}</span>],
+                  ['Switch port', d.attached_to && <SwitchPort at={d.attached_to} projectId={project.id} />],
                   ['Model', [d.manufacturer, d.model].filter(Boolean).join(' ')],
                   ['Height', d.u_height != null ? `${d.u_height}U` : null],
                   ['Serial number', d.serial_number && <span className="mono">{d.serial_number}</span>],
@@ -396,5 +397,16 @@ function DeviceAddresses({ projectId, deviceId }: { projectId: number; deviceId:
         { key: 'source', label: 'Source', render: (a) => a.source },
       ]}
     />
+  );
+}
+
+/** "core-sw · port 14": the switch port an end device is plugged into. */
+export function SwitchPort({ at, projectId }: { at: NonNullable<Device['attached_to']>; projectId: number }) {
+  return (
+    <span>
+      <Link to={link.device(projectId, at.device_id)} onClick={(e) => e.stopPropagation()}>{at.device_name}</Link>
+      <span className="muted"> · </span>
+      <Link to={link.port(projectId, at.port_id)} onClick={(e) => e.stopPropagation()}>port {at.port}</Link>
+    </span>
   );
 }

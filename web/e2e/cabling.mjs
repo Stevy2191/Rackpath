@@ -111,4 +111,33 @@ export default function (test, { base, shots }) {
     assert.match(await page.locator('tbody').innerText(), /sw20\.acme\.lan/);
     assert.match(page.url(), /tab=addresses/);
   });
+
+  test('rack faceplate: click a switch port and plug in an end device', async (page) => {
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    const sw = page.locator('[data-device="SW20"]');
+    await sw.locator('.fp-port').first().waitFor();
+    assert.equal(await sw.locator('.fp-port').count(), 8);
+    await snap(page, 'faceplate');
+    await sw.locator('[data-port="3"]').click();
+    const panel = page.locator('aside');
+    await panel.getByText('Port 3', { exact: true }).waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll('aside select option')].some((o) => o.textContent.startsWith('Reception PC')));
+    const pcOption = await panel.locator('select option', { hasText: 'Reception PC' }).getAttribute('value');
+    await panel.getByLabel('Plug in a device').selectOption(pcOption);
+    await panel.getByRole('button', { name: 'Connect', exact: true }).click();
+    await panel.getByRole('link', { name: 'Reception PC' }).waitFor();
+    assert.match(await sw.locator('[data-port="3"]').getAttribute('class'), /fp-device/);
+    await snap(page, 'faceplate-port');
+
+    // The PC shows which switch port it's on.
+    await page.goto(`${base}/p/${s.pid}/devices/${s.pc.id}`);
+    await page.getByRole('link', { name: 'port 3' }).waitFor();
+
+    // Colour by VLAN, then unplug.
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    await page.getByRole('button', { name: 'Ports: VLAN' }).click();
+    await page.locator('[data-device="SW20"] [data-port="3"]').click();
+    await page.getByRole('button', { name: 'Disconnect Reception PC' }).click();
+    await page.waitForFunction(() => !document.querySelector('[data-device="SW20"] [data-port="3"]').className.includes('fp-device'));
+  });
 }
