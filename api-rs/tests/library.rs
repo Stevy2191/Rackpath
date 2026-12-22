@@ -594,3 +594,112 @@ async fn upgrades_a_phase_4_database() {
     let (_, power) = app.get(&c, &format!("/api/devices/{}/power", id(&d))).await;
     assert_eq!(power["power"]["capacity_va"], 1500);
 }
+
+#[tokio::test]
+async fn fixed_start_survives_save_and_copy() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let p = app.project(&c, "ACME").await;
+    // 25 to 48 on the left, 1 to 24 on the right.
+    let t = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/templates"),
+        json!({ "name": "Swapped", "device_type": "switch", "u_height": 1, "port_groups": [
+            { "grid_row": 0, "grid_col": 20, "rows": 2, "cols": 12, "start_fixed": true },
+            { "grid_row": 0, "grid_col": 0, "rows": 2, "cols": 12, "start": 25, "start_fixed": true },
+        ] }),
+    )
+    .await;
+    let at = |t: &Value, code: &str| {
+        t["ports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["code"] == code)
+            .unwrap()["col"]
+            .as_u64()
+            .unwrap()
+    };
+    assert_eq!((at(&t, "1"), at(&t, "25")), (20, 0));
+    let (_, saved) = app.get(&c, &format!("/api/templates/{}", id(&t))).await;
+    let copy = post_ok(
+        &app,
+        &c,
+        &format!("/api/templates/{}/duplicate", id(&t)),
+        json!({ "project_id": p }),
+    )
+    .await;
+    for v in [&saved, &copy] {
+        assert_eq!(v["port_groups"][0]["start_fixed"], true);
+        assert_eq!(v["port_groups"][1]["start_fixed"], true);
+        assert_eq!(v["ports"], t["ports"]);
+    }
+}
+
+async fn rack_port(app: &TestApp, c: &Client, rack: i64, device: i64) -> Vec<Value> {
+    let (_, l) = app.get(c, &format!("/api/racks/{rack}/ports")).await;
+    l["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["device_id"] == device)
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn ports_know_where_they_sit() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let sw = builtin(&app, &c, s.project, "switch-48").await;
+    let d = from_template(&app, &c, &s, sw, 20.0).await;
+    let ports = rack_port(&app, &c, s.rack, id(&d)).await;
+    let at = |ports: &[Value], code: &str| {
+        let p = ports.iter().find(|p| p["code"] == code).unwrap();
+        (p["grid_row"].as_i64(), p["grid_col"].as_i64())
+    };
+    assert_eq!(at(&ports, "2"), (Some(1), Some(0)));
+    assert_eq!(at(&ports, "X1"), (Some(0), Some(26)));
+    assert_eq!(at(&ports, "PSU1"), (Some(0), Some(44)));
+
+    // A port added by hand beside them goes in a free place.
+    post_ok(
+        &app,
+        &c,
+        &format!("/api/devices/{}/ports", id(&d)),
+        json!({ "code": "MGMT", "connector": "RJ45" }),
+    )
+    .await;
+    let ports = rack_port(&app, &c, s.rack, id(&d)).await;
+    assert_eq!(at(&ports, "MGMT"), (Some(0), Some(29)));
+
+    // A device without a template gets a sensible layout too.
+    let h = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{}/devices", s.project),
+        json!({ "device_type": "switch", "placement": { "type": "rack", "rack_id": s.rack, "u": 5 } }),
+    )
+    .await;
+    app.post(
+        &c,
+        &format!("/api/devices/{}/ports/bulk", id(&h)),
+        json!({ "count": 8 }),
+    )
+    .await;
+    let ports = rack_port(&app, &c, s.rack, id(&h)).await;
+    let mut cells: Vec<_> = ports
+        .iter()
+        .map(|p| {
+            (
+                p["grid_row"].as_i64().unwrap(),
+                p["grid_col"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    cells.sort_unstable();
+    cells.dedup();
+    assert_eq!(cells.len(), 8);
+}

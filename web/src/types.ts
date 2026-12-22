@@ -198,7 +198,7 @@ export type RackSummary = Rack & { device_count: number };
 
 export type Placement =
   | { type: 'room'; room_id: number; x: number | null; y: number | null; rotation: number | null }
-  | { type: 'rack'; rack_id: number; u: number | null; face: 'front' | 'rear' | 'both'; mount: Mount }
+  | { type: 'rack'; rack_id: number; u: number | null; face: 'front' | 'rear' | 'both'; mount: Mount; /** Mounted backwards. Left out of a change: stays as it is. */ reversed?: boolean }
   | { type: 'tray'; tray_id: number; /** Left to right on the shelf, from 1. */ position?: number | null }
   | { type: 'unplaced'; /** Just at a site: not in any building. */ site_id?: number | null };
 
@@ -319,6 +319,9 @@ export interface ListedPort extends Port {
   /** The end device plugged into this port (a PC, a phone, an AP). */
   attached_device_id?: number | null;
   attached_device_name?: string | null;
+  /** Where it sits on its device's face (null: no room on the drawing). */
+  grid_row: number | null;
+  grid_col: number | null;
 }
 
 export type TraceHop =
@@ -532,6 +535,8 @@ export interface PortGroup {
   prefix: string;
   numbering?: 'column_major' | 'row_major' | null;
   start?: number | null;
+  /** Keep the first number wherever the block sits. */
+  start_fixed?: boolean;
   connector?: string | null;
   medium?: string | null;
   transceiver?: string | null;

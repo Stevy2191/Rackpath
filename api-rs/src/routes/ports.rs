@@ -192,7 +192,7 @@ pub async fn load_port(conn: &mut SqliteConnection, id: i64) -> AppResult<PortRo
         .ok_or(AppError::NotFound)
 }
 
-fn push_ids(q: &mut QueryBuilder<Sqlite>, ids: &[i64]) {
+pub(crate) fn push_ids(q: &mut QueryBuilder<Sqlite>, ids: &[i64]) {
     let mut sep = q.separated(", ");
     for id in ids {
         sep.push_bind(*id);
@@ -247,6 +247,9 @@ pub struct ListedPort {
     pub rear: Option<CableOnPort>,
     pub vlans: Vec<VlanOnPort>,
     pub chain_state: &'static str,
+    /// Where it sits on its device's face (null: no room on the drawing).
+    pub grid_row: Option<u16>,
+    pub grid_col: Option<u16>,
 }
 
 /// Ports with their cables, VLANs and chain states.
@@ -297,6 +300,7 @@ pub async fn with_details(
             });
         }
     }
+    let places = super::layouts::positions(conn, &rows).await?;
     let g = cabling::components(conn, &ids).await?;
     let states = crate::domain::cabling::states_for(&g, &ids);
     Ok(rows
@@ -313,6 +317,8 @@ pub async fn with_details(
                     .copied()
                     .unwrap_or(ChainState::Unconnected)
                     .as_str(),
+                grid_row: places.get(&id).map(|p| p.0),
+                grid_col: places.get(&id).map(|p| p.1),
                 port: r,
             }
         })

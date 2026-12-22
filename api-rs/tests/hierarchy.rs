@@ -112,7 +112,7 @@ async fn hierarchy_paths_defaults_and_renames() {
     assert_eq!(sw["path"], "ACME/HQ/2/MDF/RK01/SW01");
     assert_eq!(
         sw["placement"],
-        json!({ "type": "rack", "rack_id": s.rack, "u": 10.0, "face": "front", "mount": "full_width" })
+        json!({ "type": "rack", "rack_id": s.rack, "u": 10.0, "face": "front", "mount": "full_width", "reversed": false })
     );
     assert_eq!(sw["u_height"], 1.0);
     let (_, ap) = device(&app, &owner, s.project, json!({ "device_type": "access_point", "placement": { "type": "room", "room_id": s.office, "x": 100, "y": 50 } })).await;
@@ -2113,4 +2113,51 @@ async fn sites_add_vlans_and_list_their_subnets() {
         ),
         (Some("Fairgrounds"), Some("Data"))
     );
+}
+
+#[tokio::test]
+async fn turning_a_device_around_keeps_its_place() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let (_, d) = device(
+        &app,
+        &c,
+        s.project,
+        json!({ "device_type": "switch", "placement": { "type": "rack", "rack_id": s.rack, "u": 5, "face": "both" } }),
+    )
+    .await;
+    assert_eq!(d["placement"]["reversed"], false);
+    let url = format!("/api/devices/{}", d["id"]);
+    let mut turned = d["placement"].clone();
+    turned["reversed"] = json!(true);
+    let (st, v) = app
+        .patch(&c, &url, json!({ "placement": turned.clone() }))
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["placement"], turned, "only the direction changed");
+
+    // Moving it without saying which way round, or editing something else,
+    // keeps it turned around.
+    let (_, v) = app
+        .patch(
+            &c,
+            &url,
+            json!({ "placement": { "type": "rack", "rack_id": s.rack, "u": 9, "face": "both" } }),
+        )
+        .await;
+    assert_eq!(v["placement"]["u"], 9.0);
+    assert_eq!(v["placement"]["reversed"], true);
+    let (_, v) = app.patch(&c, &url, json!({ "name": "Core" })).await;
+    assert_eq!(v["placement"]["reversed"], true);
+
+    // Out of the rack and back in: the usual way round again.
+    let (st, _) = app
+        .patch(&c, &url, json!({ "placement": { "type": "unplaced" } }))
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, v) = app
+        .patch(&c, &url, json!({ "placement": in_rack(s.rack, 3.0) }))
+        .await;
+    assert_eq!(v["placement"]["reversed"], false);
 }

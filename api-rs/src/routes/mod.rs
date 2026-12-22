@@ -15,6 +15,7 @@ pub mod floor_plans;
 pub mod integrations;
 pub mod invitations;
 pub mod ipam;
+pub mod layouts;
 pub mod media;
 pub mod moves;
 pub mod places;

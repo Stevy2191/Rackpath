@@ -64,6 +64,9 @@ pub struct GroupIn {
     pub numbering: Option<String>,
     #[serde(default)]
     pub start: Option<u32>,
+    /// Keep `start` wherever the group sits.
+    #[serde(default)]
+    pub start_fixed: bool,
     #[serde(default)]
     pub connector: Option<String>,
     #[serde(default)]
@@ -268,6 +271,7 @@ pub async fn prepare(
             prefix: g.prefix.clone(),
             numbering,
             start: g.start.unwrap_or(1),
+            start_fixed: g.start_fixed,
         });
         values.push(v);
     }
@@ -398,6 +402,7 @@ struct GroupRow {
     prefix: String,
     numbering: String,
     start_number: i64,
+    start_fixed: bool,
     medium: Option<String>,
     connector: Option<String>,
     transceiver: Option<String>,
@@ -413,7 +418,7 @@ struct GroupRow {
 /// The stored template in its input shape (for editing and re-validating).
 pub async fn load_input(conn: &mut SqliteConnection, row: &TemplateRow) -> AppResult<TemplateIn> {
     let groups = sqlx::query_as::<_, GroupRow>(
-        "SELECT face, grid_row, grid_col, rows, cols, prefix, numbering, start_number, medium, connector, transceiver,
+        "SELECT face, grid_row, grid_col, rows, cols, prefix, numbering, start_number, start_fixed, medium, connector, transceiver,
                 fiber_mode, role, requires_permanent, speed, poe, outlet_group, description
          FROM template_port_groups WHERE template_id = ? ORDER BY position",
     )
@@ -467,6 +472,7 @@ pub async fn load_input(conn: &mut SqliteConnection, row: &TemplateRow) -> AppRe
                 prefix: g.prefix,
                 numbering: Some(g.numbering),
                 start: Some(g.start_number as u32),
+                start_fixed: g.start_fixed,
                 connector: g.connector,
                 medium: g.medium,
                 transceiver: g.transceiver,
@@ -617,8 +623,8 @@ async fn store(
         let grp = &p.groups[i];
         sqlx::query(
             "INSERT INTO template_port_groups (template_id, position, face, grid_row, grid_col, rows, cols, prefix, numbering,
-             start_number, medium, connector, transceiver, fiber_mode, role, requires_permanent, speed, poe, outlet_group,
-             description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             start_number, start_fixed, medium, connector, transceiver, fiber_mode, role, requires_permanent, speed, poe, outlet_group,
+             description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(i as i64)
@@ -630,6 +636,7 @@ async fn store(
         .bind(&grp.prefix)
         .bind(grp.numbering.as_str())
         .bind(i64::from(grp.start))
+        .bind(grp.start_fixed)
         .bind(&g.medium)
         .bind(&g.connector)
         .bind(&g.transceiver)
