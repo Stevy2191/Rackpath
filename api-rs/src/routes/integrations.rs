@@ -287,7 +287,7 @@ pub async fn create(
         (_, false) => None,
     };
     let options = clean_options(&kind, body.options.as_ref().unwrap_or(&json!({})))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     check_space(&mut tx, project_id, body.space_id.flatten()).await?;
     let secret = body
         .secret
@@ -363,7 +363,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<Fields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load(&mut tx, id).await?;
     manage(&current, old.project_id)?;
     if body.kind.as_deref().is_some_and(|k| k != old.kind) {
@@ -446,7 +446,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let i = load(&mut tx, id).await?;
     manage(&current, i.project_id)?;
     sqlx::query("DELETE FROM integrations WHERE id = ?")
@@ -474,7 +474,7 @@ pub async fn rotate_token(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let i = load(&mut tx, id).await?;
     manage(&current, i.project_id)?;
     if i.kind != "windows_dhcp" {
@@ -589,7 +589,7 @@ pub async fn run_import(
     force: bool,
 ) -> AppResult<Value> {
     let started = now_ts();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let space_id = space_of(&mut tx, i).await?;
     let target = Target {
         integration_id: i.id,
@@ -621,7 +621,7 @@ pub async fn run_import(
     }
     if hold {
         tx.rollback().await?;
-        let mut tx = state.pool.begin().await?;
+        let mut tx = crate::db::begin(&state.pool).await?;
         sqlx::query("UPDATE sync_runs SET status = 'superseded', payload = NULL WHERE integration_id = ? AND status = 'held'")
             .bind(i.id)
             .execute(&mut *tx)
@@ -883,7 +883,7 @@ pub async fn reject(
     let i = load(&mut *state.pool.acquire().await?, id).await?;
     manage(&current, i.project_id)?;
     held_run(&state, &i, run_id).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("UPDATE sync_runs SET status = 'rejected', payload = NULL, decided_by = ?, decided_at = ? WHERE id = ?")
         .bind(current.user.id)
         .bind(now_ts())

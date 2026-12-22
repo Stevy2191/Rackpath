@@ -12,6 +12,7 @@ export const link = {
   rack: (p: number, id: number) => `/p/${p}/racks/${id}`,
   devices: (p: number) => `/p/${p}/devices`,
   device: (p: number, id: number) => `/p/${p}/devices/${id}`,
+  layout: (p: number, id: number) => `/p/${p}/devices/${id}/layout`,
   port: (p: number, id: number) => `/p/${p}/ports/${id}`,
   ipam: (p: number) => `/p/${p}/ipam`,
   vlans: (p: number) => `/p/${p}/vlans`,

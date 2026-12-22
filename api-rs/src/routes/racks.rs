@@ -277,7 +277,7 @@ pub async fn create_rack(
     JsonBody(body): JsonBody<RackFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     validate(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let room = hierarchy::get(&mut tx, ScopeType::Room, room_id).await?;
     require(&current, Action::Write, &room.chain)?;
     let taken = hierarchy::room_codes(&mut tx, room_id).await?;
@@ -369,7 +369,7 @@ pub async fn update_rack(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<RackFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = update_rack_in(&mut tx, &ctx, &current, id, body).await?;
     tx.commit().await?;
     Ok(Json(v))
@@ -513,7 +513,7 @@ pub async fn delete_rack(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteBody = optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Rack, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let rack = load_rack(&mut tx, id).await?;

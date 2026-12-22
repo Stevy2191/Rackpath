@@ -155,7 +155,7 @@ pub async fn create_space(
     require(&current, Action::Write, &Chain::project(project_id))?;
     let name = clean_text(body.name).ok_or_else(|| AppError::bad("name is required"))?;
     check_len("name", &Some(name.clone()), 80)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     project_exists(&mut tx, project_id).await?;
     let now = now_ts();
     let id = sqlx::query(
@@ -192,7 +192,7 @@ pub async fn update_space(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<SpaceFields>,
 ) -> AppResult<Json<Space>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_space(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     let name = merge_text(body.name, Some(old.name.clone()))
@@ -227,7 +227,7 @@ pub async fn delete_space(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let space = load_space(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(space.project_id))?;
     if space.is_default {
@@ -655,7 +655,7 @@ pub async fn create_prefix(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<PrefixFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_prefix_in(&mut tx, &ctx, &current, project_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -918,7 +918,7 @@ pub async fn update_prefix(
     if body.space_id.is_some() {
         return Err(AppError::bad("A prefix can't change address space"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_prefix(&mut tx, id).await?;
     let old_chain = prefix_chain(&mut tx, old.project_id, old.location_id).await?;
     require(&current, Action::Write, &old_chain)?;
@@ -987,7 +987,7 @@ pub async fn delete_prefix(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let p = load_prefix(&mut tx, id).await?;
     let chain = prefix_chain(&mut tx, p.project_id, p.location_id).await?;
     require(&current, Action::Write, &chain)?;
@@ -1339,7 +1339,7 @@ pub async fn create_range(
     Path(prefix_id): Path<i64>,
     JsonBody(body): JsonBody<RangeFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_range_in(&mut tx, &ctx, &current, prefix_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -1411,7 +1411,7 @@ pub async fn update_range(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<RangeFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_range(&mut tx, id).await?;
     let p = load_prefix(&mut tx, old.prefix_id).await?;
     let chain = prefix_chain(&mut tx, p.project_id, p.location_id).await?;
@@ -1461,7 +1461,7 @@ pub async fn delete_range(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let r = load_range(&mut tx, id).await?;
     let p = load_prefix(&mut tx, r.prefix_id).await?;
     let chain = prefix_chain(&mut tx, p.project_id, p.location_id).await?;
@@ -2000,7 +2000,7 @@ pub async fn create_address(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<AddressFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_address_in(&mut tx, &ctx, &current, project_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -2099,7 +2099,7 @@ pub async fn update_address(
             "An address can't change space here; give a new address instead",
         ));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_address(&mut tx, id).await?;
     let old_chain = address_chain(&mut tx, old.project_id, old.device_id).await?;
     require(&current, Action::Write, &old_chain)?;
@@ -2170,7 +2170,7 @@ pub async fn delete_address(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let a = load_address(&mut tx, id).await?;
     let chain = address_chain(&mut tx, a.project_id, a.device_id).await?;
     require(&current, Action::Write, &chain)?;

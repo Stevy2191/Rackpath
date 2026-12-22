@@ -565,7 +565,7 @@ pub async fn import(
         }
     }
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let project_code: String = sqlx::query_scalar("SELECT code FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)

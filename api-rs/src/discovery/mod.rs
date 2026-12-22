@@ -276,7 +276,7 @@ async fn record(
     resource: (&str, i64, String),
 ) -> AppResult<Outcome> {
     let now = now_ts();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let mut new_hosts = 0;
     for f in findings {
         let updated = sqlx::query(

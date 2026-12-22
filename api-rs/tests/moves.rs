@@ -92,7 +92,7 @@ async fn racks_floors_and_locations_move_with_dry_runs() {
         "port_groups": [{ "grid_row": 0, "grid_col": 0, "rows": 1, "cols": 4 }] }),
     )
     .await);
-    let sw1 = id(&ok(&app, &c, &format!("/api/projects/{a}/devices"), json!({ "template_id": tpl, "code": "SW1", "placement": { "type": "rack", "rack_id": k1, "u": 10 } })).await);
+    let sw1 = id(&ok(&app, &c, &format!("/api/projects/{a}/devices"), json!({ "template_id": tpl, "code": "SW1", "placement": { "type": "rack", "rack_id": k1, "u": 10, "reversed": true } })).await);
     let sw2 = id(&ok(&app, &c, &format!("/api/projects/{a}/devices"), json!({ "device_type": "switch", "code": "SW2", "placement": { "type": "rack", "rack_id": k2, "u": 10 } })).await);
     let p1 = id(&ok(
         &app,
@@ -316,6 +316,7 @@ async fn racks_floors_and_locations_move_with_dry_runs() {
         (Some(b), Some("B/BR/1-2/R1B/RK01/SW1"))
     );
     assert_eq!(d["tags"][0]["name"], "core");
+    assert_eq!(d["placement"]["reversed"], true, "still turned around");
     let (_, tpls) = app.get(&c, &format!("/api/projects/{b}/templates")).await;
     let copy = tpls["templates"]
         .as_array()

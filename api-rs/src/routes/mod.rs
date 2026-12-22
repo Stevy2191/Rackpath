@@ -15,6 +15,7 @@ pub mod floor_plans;
 pub mod integrations;
 pub mod invitations;
 pub mod ipam;
+pub mod layouts;
 pub mod media;
 pub mod moves;
 pub mod places;
@@ -203,6 +204,10 @@ pub fn router(state: AppState) -> Router {
             get(devices::get_one)
                 .patch(devices::update)
                 .delete(devices::remove),
+        )
+        .route(
+            "/api/devices/{id}/layout",
+            get(layouts::get_one).put(layouts::update),
         )
         .route("/api/devices/{id}/checked", post(devices::mark_checked))
         .route(

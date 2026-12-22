@@ -170,6 +170,17 @@ impl PortRow {
     }
 }
 
+/// All of a device's ports, in their usual order.
+pub async fn port_rows(conn: &mut SqliteConnection, device_id: i64) -> AppResult<Vec<PortRow>> {
+    Ok(sqlx::query_as::<_, PortRow>(concat!(
+        port_select!(),
+        "WHERE o.device_id = ? ORDER BY o.sort_order, o.id"
+    ))
+    .bind(device_id)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// A device's template-made ports, in one query.
 pub async fn template_ports(
     conn: &mut SqliteConnection,
@@ -192,7 +203,7 @@ pub async fn load_port(conn: &mut SqliteConnection, id: i64) -> AppResult<PortRo
         .ok_or(AppError::NotFound)
 }
 
-fn push_ids(q: &mut QueryBuilder<Sqlite>, ids: &[i64]) {
+pub(crate) fn push_ids(q: &mut QueryBuilder<Sqlite>, ids: &[i64]) {
     let mut sep = q.separated(", ");
     for id in ids {
         sep.push_bind(*id);
@@ -247,6 +258,9 @@ pub struct ListedPort {
     pub rear: Option<CableOnPort>,
     pub vlans: Vec<VlanOnPort>,
     pub chain_state: &'static str,
+    /// Where it sits on its device's face (null: no room on the drawing).
+    pub grid_row: Option<u16>,
+    pub grid_col: Option<u16>,
 }
 
 /// Ports with their cables, VLANs and chain states.
@@ -297,6 +311,7 @@ pub async fn with_details(
             });
         }
     }
+    let places = super::layouts::positions(conn, &rows).await?;
     let g = cabling::components(conn, &ids).await?;
     let states = crate::domain::cabling::states_for(&g, &ids);
     Ok(rows
@@ -313,6 +328,8 @@ pub async fn with_details(
                     .copied()
                     .unwrap_or(ChainState::Unconnected)
                     .as_str(),
+                grid_row: places.get(&id).map(|p| p.0),
+                grid_col: places.get(&id).map(|p| p.1),
                 port: r,
             }
         })
@@ -424,7 +441,7 @@ pub async fn set_attached(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<AttachBody>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let port = load_port(&mut tx, id).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, port.device_id).await?;
     require(&current, Action::Write, &placed.chain)?;
@@ -924,7 +941,7 @@ pub async fn create(
     Path(device_id): Path<i64>,
     JsonBody(body): JsonBody<PortFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_in(&mut tx, &ctx, &current, device_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -1005,7 +1022,7 @@ pub async fn create_bulk(
         .map(|n| port_code(&format!("{}{:0width$}", body.prefix, n, width = width)))
         .collect::<AppResult<_>>()?;
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let (project_id, type_key, path) = device_for_ports(&mut tx, &current, device_id).await?;
     let values = resolve_values(&mut tx, project_id, body.fields.clone(), None, &type_key).await?;
     let mut order = match body.fields.sort_order {
@@ -1100,7 +1117,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<PortFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_port(&mut tx, id).await?;
     let (project_id, type_key, _) = device_for_ports(&mut tx, &current, old.device_id).await?;
     let code = match &body.code {
@@ -1216,7 +1233,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let port = load_port(&mut tx, id).await?;
     device_for_ports(&mut tx, &current, port.device_id).await?;
     let cut: Vec<i64> =
@@ -1435,7 +1452,7 @@ pub async fn chain_color(
     JsonBody(body): JsonBody<ChainColor>,
 ) -> AppResult<Json<Value>> {
     let color = check_color(body.color)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let port = load_port(&mut tx, id).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, port.device_id).await?;
     require(&current, Action::Read, &placed.chain)?;
@@ -1499,7 +1516,7 @@ pub async fn set_vlans(
             "A VLAN can't be both untagged and tagged on the same port",
         ));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let port = load_port(&mut tx, id).await?;
     device_for_ports(&mut tx, &current, port.device_id).await?;
     let wanted: Vec<i64> = body

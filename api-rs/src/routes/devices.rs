@@ -54,6 +54,7 @@ pub struct DeviceRow {
     pub rack_pos_half: Option<i64>,
     pub rack_face: Option<String>,
     pub rack_mount: Option<String>,
+    pub rack_reversed: bool,
     pub parent_device_id: Option<i64>,
     pub tray_position: Option<i64>,
     pub u_height_half: Option<i64>,
@@ -107,7 +108,7 @@ macro_rules! device_select {
     () => {
         "SELECT d.id, d.project_id, d.device_type_id, dt.key AS type_key, dt.label AS type_label, dt.prefix AS type_prefix, \
          dt.placement AS type_placement, d.code, d.name, d.room_id, d.plan_x, d.plan_y, d.plan_rotation, d.rack_id, \
-         d.rack_pos_half, d.rack_face, d.rack_mount, d.parent_device_id, d.tray_position, d.u_height_half, d.depth, d.manufacturer, d.model, \
+         d.rack_pos_half, d.rack_face, d.rack_mount, d.rack_reversed, d.parent_device_id, d.tray_position, d.u_height_half, d.depth, d.manufacturer, d.model, \
          d.serial_number, d.asset_tag, d.purchase_date, d.warranty_expiry, d.in_service_date, d.responsible_user_id, \
          d.status, d.hostname, d.mac, d.os, d.firmware, d.source, d.external_id, d.icon_color, d.text_color, d.notes, \
          d.template_id, d.template_version, d.source_integration_id, d.missing_from_source_at, d.external_url, \
@@ -139,6 +140,7 @@ impl DeviceRow {
             json!({
                 "type": "rack", "rack_id": rack_id, "u": self.rack_pos_half.map(pos_half_to_u),
                 "face": self.rack_face, "mount": self.rack_mount,
+                "reversed": self.rack_reversed,
             })
         } else if let Some(tray_id) = self.parent_device_id {
             json!({ "type": "tray", "tray_id": tray_id, "position": self.tray_position })
@@ -387,6 +389,10 @@ pub enum PlacementIn {
         u: Option<f64>,
         face: Option<String>,
         mount: Option<String>,
+        /// Mounted backwards, so its front is on the other side. Omitted:
+        /// stays as it is.
+        #[serde(default)]
+        reversed: Option<bool>,
     },
     Tray {
         tray_id: i64,
@@ -413,6 +419,7 @@ struct Resolved {
     rack_pos_half: Option<i64>,
     face: Option<Face>,
     mount: Option<Mount>,
+    reversed: Option<bool>,
     tray_id: Option<i64>,
     tray_position: Option<i64>,
     /// The site asked for (only for Unplaced).
@@ -434,6 +441,7 @@ async fn resolve(
         rack_pos_half: None,
         face: None,
         mount: None,
+        reversed: None,
         tray_id: None,
         tray_position: None,
         site_id: None,
@@ -482,6 +490,7 @@ async fn resolve(
             u,
             face,
             mount,
+            reversed,
         } => {
             let rack = hierarchy::find(conn, ScopeType::Rack, *rack_id)
                 .await?
@@ -507,6 +516,7 @@ async fn resolve(
             r.rack_pos_half = pos;
             r.face = Some(face);
             r.mount = Some(mount);
+            r.reversed = *reversed;
             Ok(r)
         }
         PlacementIn::Tray { tray_id, position } => {
@@ -778,7 +788,7 @@ pub async fn create(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<DeviceFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_in(&mut tx, &ctx, &current, project_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -896,10 +906,10 @@ pub async fn create_in(
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO devices (project_id, device_type_id, code, name, room_id, plan_x, plan_y, plan_rotation, rack_id,
-         rack_pos_half, rack_face, rack_mount, parent_device_id, tray_position, u_height_half, depth, manufacturer, model,
+         rack_pos_half, rack_face, rack_mount, rack_reversed, parent_device_id, tray_position, u_height_half, depth, manufacturer, model,
          serial_number, asset_tag, purchase_date, warranty_expiry, in_service_date, responsible_user_id, status, hostname,
          mac, os, firmware, icon_color, text_color, notes, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(project_id)
     .bind(type_id)
@@ -913,6 +923,7 @@ pub async fn create_in(
     .bind(target.rack_pos_half)
     .bind(target.face.map(Face::as_str))
     .bind(target.mount.map(Mount::as_str))
+    .bind(target.rack.is_some() && target.reversed.unwrap_or(false))
     .bind(target.tray_id)
     .bind(target.tray_position)
     .bind(height_half)
@@ -978,7 +989,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<DeviceFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = update_in(&mut tx, &ctx, &current, id, body).await?;
     tx.commit().await?;
     Ok(Json(v))
@@ -1033,6 +1044,7 @@ pub async fn update_in(
             u: old.rack_pos_half.map(pos_half_to_u),
             face: old.rack_face.clone(),
             mount: old.rack_mount.clone(),
+            reversed: None,
         },
         (_, _, Some(tray_id)) => PlacementIn::Tray {
             tray_id,
@@ -1137,7 +1149,7 @@ pub async fn update_in(
 
     sqlx::query(
         "UPDATE devices SET device_type_id = ?, code = ?, name = ?, room_id = ?, plan_x = ?, plan_y = ?, plan_rotation = ?,
-         rack_id = ?, rack_pos_half = ?, rack_face = ?, rack_mount = ?, parent_device_id = ?, tray_position = ?,
+         rack_id = ?, rack_pos_half = ?, rack_face = ?, rack_mount = ?, rack_reversed = ?, parent_device_id = ?, tray_position = ?,
          u_height_half = ?, depth = ?,
          manufacturer = ?, model = ?, serial_number = ?, asset_tag = ?, purchase_date = ?, warranty_expiry = ?,
          in_service_date = ?, responsible_user_id = ?, status = ?, hostname = ?, mac = ?, os = ?, firmware = ?,
@@ -1154,6 +1166,7 @@ pub async fn update_in(
     .bind(target.rack_pos_half)
     .bind(target.face.map(Face::as_str))
     .bind(target.mount.map(Mount::as_str))
+    .bind(target.rack.is_some() && target.reversed.unwrap_or(old.rack_reversed))
     .bind(target.tray_id)
     .bind(target.tray_position)
     .bind(height_half)
@@ -1237,7 +1250,7 @@ pub async fn remove(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteDevice = optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let (count, moved) =
@@ -1279,7 +1292,7 @@ pub async fn mark_checked(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let was: Option<String> = sqlx::query_scalar("SELECT new_since FROM devices WHERE id = ?")
@@ -1316,7 +1329,7 @@ pub async fn dismiss_found(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let found_by: Option<String> = sqlx::query_scalar("SELECT found_by FROM devices WHERE id = ?")
@@ -1449,6 +1462,7 @@ pub async fn next_code(
             u: Some(1.0),
             face: None,
             mount: None,
+            reversed: None,
         },
         (None, None, Some(tray_id)) => PlacementIn::Tray {
             tray_id,

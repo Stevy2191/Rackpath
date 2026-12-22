@@ -676,7 +676,7 @@ async fn import_as(
 }
 
 async fn users(c: &mut Ctx<'_>, rows: &[Value]) -> Result<(), String> {
-    let mut tx = c.pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = crate::db::begin(c.pool).await.map_err(|e| e.to_string())?;
     for u in rows {
         let (Some(v1id), Some(name)) = (n(u, "id"), s(u, "username")) else {
             continue;
@@ -1770,7 +1770,7 @@ async fn carry_secret(c: &Ctx<'_>, stored: &str) -> Result<String, String> {
 }
 
 async fn integrations(c: &mut Ctx<'_>, rows: &[Value]) -> Result<(), String> {
-    let mut tx = c.pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = crate::db::begin(c.pool).await.map_err(|e| e.to_string())?;
     for i in rows {
         let Some(p) = n(i, "project_id").and_then(|p| c.projects.get(&p).copied()) else {
             continue;
@@ -1867,7 +1867,7 @@ async fn integrations(c: &mut Ctx<'_>, rows: &[Value]) -> Result<(), String> {
 
 /// v1's activity log is kept as history entries, at their original times.
 async fn activity(c: &mut Ctx<'_>, rows: &[Value]) -> Result<(), String> {
-    let mut tx = c.pool.begin().await.map_err(|e| e.to_string())?;
+    let mut tx = crate::db::begin(c.pool).await.map_err(|e| e.to_string())?;
     for a in rows {
         let at = s(a, "created_at")
             .map(|t| format!("{}Z", t.replace(' ', "T")))

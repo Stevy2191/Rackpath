@@ -4,7 +4,7 @@
 //! Each face is a grid with two port rows per rack unit and 48 columns (a
 //! 19" face). A group is a rectangle of ports on one face. Groups with the
 //! same prefix share one numbering sequence, counted left to right, front
-//! before rear. Inside a group, ports are numbered top-to-bottom first
+//! before rear, unless a group fixes its own first number. Inside a group, ports are numbered top-to-bottom first
 //! (`column_major`, the usual switch layout: 1 above 2) or left-to-right
 //! first (`row_major`).
 
@@ -72,6 +72,9 @@ pub struct Group {
     /// First number of this group's sequence when it's the first group with
     /// its prefix (usually 1).
     pub start: u32,
+    /// This group always starts at `start`, wherever it sits, instead of
+    /// continuing its prefix's sequence.
+    pub start_fixed: bool,
 }
 
 /// The grid of one face: rows and columns available.
@@ -127,6 +130,16 @@ pub fn normalize_prefix(p: &str) -> Result<String, String> {
     Ok(p)
 }
 
+/// Numbering order: front before rear, then left to right, then top down.
+fn generation_order(groups: &[Group]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.sort_by_key(|&i| {
+        let g = &groups[i];
+        (g.face, g.grid_col, g.grid_row)
+    });
+    order
+}
+
 /// Checks the groups against the grid and each other, then generates the
 /// ports with their codes (overrides applied by generation index).
 pub fn generate(
@@ -170,17 +183,15 @@ pub fn generate(
         }
     }
 
-    // Numbering order: front before rear, then left to right, then top down.
-    let mut order: Vec<usize> = (0..groups.len()).collect();
-    order.sort_by_key(|&i| {
-        let g = &groups[i];
-        (g.face, g.grid_col, g.grid_row)
-    });
+    let order = generation_order(groups);
     let mut next: HashMap<&str, u32> = HashMap::new();
     let mut out = Vec::new();
     for &gi in &order {
         let g = &groups[gi];
         let counter = next.entry(g.prefix.as_str()).or_insert(g.start);
+        if g.start_fixed {
+            *counter = g.start;
+        }
         let cells: Vec<(u16, u16)> = match g.numbering {
             Numbering::ColumnMajor => (0..g.cols)
                 .flat_map(|c| (0..g.rows).map(move |r| (r, c)))
@@ -232,6 +243,142 @@ pub fn generate(
     Ok(out)
 }
 
+/// A port with no saved position, to be laid out by `suggest`.
+#[derive(Clone, Debug)]
+pub struct LoosePort {
+    pub code: String,
+    pub face: Face,
+    pub power: bool,
+    pub passive: bool,
+    /// Ports are only grouped with others of the same kind (connector,
+    /// medium, role… joined by the caller).
+    pub kind: String,
+}
+
+/// An automatic layout.
+#[derive(Debug, Default)]
+pub struct Suggestion {
+    pub groups: Vec<Group>,
+    /// For each group, the index of a port whose attributes it takes.
+    pub kinds: Vec<usize>,
+    /// Names the numbering doesn't give, by generation index.
+    pub overrides: Vec<(usize, String)>,
+    /// Codes that didn't fit the face.
+    pub left_out: Vec<String>,
+}
+
+/// "GE12" -> ("GE", 12), when numbering can produce exactly that code.
+fn split_code(code: &str) -> Option<(&str, u32)> {
+    let at = code.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    let (prefix, digits) = code.split_at(at);
+    let n: u32 = digits.parse().ok()?;
+    let exact = n.to_string() == digits && n <= 99_999 && prefix.len() <= MAX_PREFIX;
+    exact.then_some((prefix, n))
+}
+
+/// Lays out ports nobody placed: small runs and patch panels in one row,
+/// bigger runs in two (1 above 2), network ports from the left and power
+/// from the right, around the `taken` groups. `ports` are in their usual
+/// order.
+pub fn suggest(ports: &[LoosePort], taken: &[Group], grid: Grid) -> Suggestion {
+    let (rows, cols) = (usize::from(grid.rows), usize::from(grid.cols));
+    let mut used: HashMap<Face, Vec<bool>> = HashMap::new();
+    let mut fill = |face: Face, r: usize, c: usize, h: usize, w: usize, set: bool| -> bool {
+        let cells = used.entry(face).or_insert_with(|| vec![false; rows * cols]);
+        let mut any = false;
+        for y in r..(r + h).min(rows) {
+            for x in c..(c + w).min(cols) {
+                any |= cells[y * cols + x];
+                cells[y * cols + x] |= set;
+            }
+        }
+        any
+    };
+    for g in taken {
+        fill(
+            g.face,
+            g.grid_row.into(),
+            g.grid_col.into(),
+            g.rows.into(),
+            g.cols.into(),
+            true,
+        );
+    }
+
+    let mut s = Suggestion::default();
+    // The ports of each group, to name them once the order is known.
+    let mut members: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut i = 0;
+    while i < ports.len() {
+        let first = &ports[i];
+        let mut end = i + 1;
+        while end < ports.len() && ports[end].face == first.face && ports[end].kind == first.kind {
+            end += 1;
+        }
+        let one_row =
+            first.power || rows < 2 || end - i <= 8 || (first.passive && end - i <= cols / 2);
+        while i < end {
+            let left = end - i;
+            let h = if one_row || left == 1 { 1 } else { 2 };
+            let want = (left / h).min(cols).min(MAX_PORTS_PER_GROUP as usize / h);
+            // The widest block that fits, down to a single column.
+            let spot = (1..=want).rev().find_map(|w| {
+                let mut free = |r: usize, c: usize| {
+                    // One empty column on each side keeps blocks apart.
+                    let from = c.saturating_sub(1);
+                    !fill(first.face, r, from, h, c + w + 1 - from, false)
+                };
+                for r in (0..=rows - h).step_by(h) {
+                    let mut starts = 0..=cols - w;
+                    let c = if first.power {
+                        starts.rfind(|&c| free(r, c))
+                    } else {
+                        starts.find(|&c| free(r, c))
+                    };
+                    if let Some(c) = c {
+                        return Some((r, c, w));
+                    }
+                }
+                None
+            });
+            let Some((r, c, w)) = spot else {
+                s.left_out
+                    .extend(ports[i..end].iter().map(|p| p.code.clone()));
+                i = end;
+                break;
+            };
+            fill(first.face, r, c, h, w, true);
+            let (prefix, start) = split_code(&ports[i].code).unwrap_or(("", 1));
+            s.groups.push(Group {
+                face: first.face,
+                grid_row: r as u16,
+                grid_col: c as u16,
+                rows: h as u16,
+                cols: w as u16,
+                prefix: prefix.to_string(),
+                numbering: Numbering::ColumnMajor,
+                start,
+                start_fixed: true,
+            });
+            s.kinds.push(i);
+            members.push(i..i + h * w);
+            i += h * w;
+        }
+    }
+
+    let mut index = 0;
+    for gi in generation_order(&s.groups) {
+        let g = &s.groups[gi];
+        for (n, p) in ports[members[gi].clone()].iter().enumerate() {
+            if p.code != format!("{}{}", g.prefix, g.start + n as u32) {
+                s.overrides.push((index, p.code.clone()));
+            }
+            index += 1;
+        }
+    }
+    s
+}
+
 /// What changes on a device when its template changes, matched by code.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PortDiff {
@@ -277,6 +424,7 @@ mod tests {
             prefix: prefix.into(),
             numbering: Numbering::ColumnMajor,
             start: 1,
+            start_fixed: false,
         }
     }
 
@@ -298,6 +446,18 @@ mod tests {
         assert_eq!((p[1].row, p[1].col), (1, 0), "2 sits below 1");
         assert_eq!((p[2].row, p[2].col), (0, 1));
         assert_eq!(&codes(&p)[24..], ["X1", "X2", "X3", "X4"]);
+    }
+
+    #[test]
+    fn a_fixed_start_keeps_numbers_when_blocks_swap() {
+        let mut a = group(Face::Front, 0, 20, 2, 12, "");
+        a.start_fixed = true; // 1 to 24, now on the right
+        let mut b = group(Face::Front, 0, 0, 2, 12, "");
+        b.start = 25;
+        b.start_fixed = true;
+        let p = generate(&[a, b], &[], grid_for(Some(2))).unwrap();
+        let at = |code: &str| p.iter().find(|x| x.code == code).unwrap().col;
+        assert_eq!((at("1"), at("25")), (20, 0));
     }
 
     #[test]
@@ -419,5 +579,112 @@ mod tests {
         assert_eq!(d.kept, vec![(10, "1".into()), (11, "2".into())]);
         assert_eq!(d.removed, vec![(12, "9".into())]);
         assert_eq!(d.added, vec!["3".to_string()]);
+    }
+
+    fn loose(code: &str, face: Face, power: bool, passive: bool, kind: &str) -> LoosePort {
+        LoosePort {
+            code: code.into(),
+            face,
+            power,
+            passive,
+            kind: kind.into(),
+        }
+    }
+    fn numbered(n: u32) -> Vec<LoosePort> {
+        (1..=n)
+            .map(|i| loose(&i.to_string(), Face::Front, false, false, "rj45"))
+            .collect()
+    }
+    /// Every suggestion must be a layout the generator accepts, naming
+    /// exactly the ports that were placed.
+    fn check(ports: &[LoosePort], s: &Suggestion, grid: Grid) -> Vec<Generated> {
+        let made = generate(&s.groups, &s.overrides, grid).unwrap();
+        let mut a: Vec<&str> = made.iter().map(|p| p.code.as_str()).collect();
+        a.extend(s.left_out.iter().map(String::as_str));
+        let mut b: Vec<&str> = ports.iter().map(|p| p.code.as_str()).collect();
+        a.sort_unstable();
+        b.sort_unstable();
+        assert_eq!(a, b);
+        for g in &made {
+            let from = ports.iter().find(|p| p.code == g.code).unwrap();
+            assert_eq!(from.kind, ports[s.kinds[g.group]].kind, "{}", g.code);
+            assert_eq!(from.face, g.face);
+        }
+        made
+    }
+
+    #[test]
+    fn suggest_places_a_plain_switch() {
+        let mut ports = numbered(24);
+        ports.push(loose("PSU1", Face::Rear, true, false, "c14"));
+        let grid = grid_for(Some(2));
+        let s = suggest(&ports, &[], grid);
+        check(&ports, &s, grid);
+        assert_eq!(s.groups.len(), 2);
+        let (a, b) = (&s.groups[0], &s.groups[1]);
+        assert_eq!((a.grid_row, a.grid_col, a.rows, a.cols), (0, 0, 2, 12));
+        assert_eq!((b.face, b.grid_row, b.grid_col), (Face::Rear, 0, 47));
+        assert!(s.overrides.is_empty());
+    }
+
+    #[test]
+    fn suggest_keeps_odd_names() {
+        let ports: Vec<LoosePort> = ["GE-0", "MGMT", "WAN", "01", "ABCDE7"]
+            .iter()
+            .map(|c| loose(c, Face::Front, false, false, "rj45"))
+            .collect();
+        let grid = grid_for(Some(2));
+        let s = suggest(&ports, &[], grid);
+        check(&ports, &s, grid);
+        assert!(s.left_out.is_empty());
+    }
+
+    #[test]
+    fn suggest_handles_an_odd_count() {
+        let ports = numbered(9);
+        let grid = grid_for(Some(2));
+        let s = suggest(&ports, &[], grid);
+        check(&ports, &s, grid);
+        let sizes: Vec<u16> = s.groups.iter().map(|g| g.rows * g.cols).collect();
+        assert_eq!(sizes, [8, 1]);
+    }
+
+    #[test]
+    fn suggest_puts_a_small_panel_in_one_row() {
+        let ports: Vec<LoosePort> = (1..=24)
+            .map(|i| loose(&i.to_string(), Face::Front, false, true, "jack"))
+            .collect();
+        let s = suggest(&ports, &[], grid_for(Some(2)));
+        assert_eq!((s.groups[0].rows, s.groups[0].cols), (1, 24));
+    }
+
+    #[test]
+    fn suggest_reports_what_does_not_fit() {
+        let ports = numbered(120);
+        let grid = grid_for(Some(2));
+        let s = suggest(&ports, &[], grid);
+        assert_eq!(check(&ports, &s, grid).len(), 96);
+        assert_eq!(s.left_out.len(), 24);
+        assert_eq!(s.left_out[0], "97");
+    }
+
+    #[test]
+    fn suggest_avoids_taken_cells() {
+        let grid = grid_for(Some(2));
+        let taken = [group(Face::Front, 0, 0, 2, 12, "")];
+        let ports = [loose("MGMT", Face::Front, false, false, "rj45")];
+        let s = suggest(&ports, &taken, grid);
+        check(&ports, &s, grid);
+        assert_eq!((s.groups[0].grid_row, s.groups[0].grid_col), (0, 13));
+    }
+
+    #[test]
+    fn suggest_fits_half_u_and_strips() {
+        for h in [Some(1), Some(0), None] {
+            let ports = numbered(20);
+            let s = suggest(&ports, &[], grid_for(h));
+            check(&ports, &s, grid_for(h));
+            assert!(s.left_out.is_empty(), "{h:?}");
+        }
     }
 }

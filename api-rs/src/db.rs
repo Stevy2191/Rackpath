@@ -56,3 +56,10 @@ pub async fn backup(pool: &SqlitePool, dest: &Path) -> Result<(), sqlx::Error> {
         .await?;
     Ok(())
 }
+
+/// Starts a transaction that writes. It takes SQLite's write lock at once
+/// and waits its turn: a transaction that reads first and writes later fails
+/// outright when another one saved in between.
+pub async fn begin(pool: &SqlitePool) -> Result<sqlx::SqliteTransaction<'static>, sqlx::Error> {
+    pool.begin_with("BEGIN IMMEDIATE").await
+}

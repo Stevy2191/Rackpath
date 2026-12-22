@@ -95,7 +95,7 @@ pub async fn create(
     require(&current, Action::Write, &Chain::project(project_id))?;
     let name = clean_name(body.name)?.ok_or_else(|| AppError::bad("name is required"))?;
     let color = check_color(body.color.flatten())?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO tags (project_id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
@@ -131,7 +131,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<TagFields>,
 ) -> AppResult<Json<Tag>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     let name = clean_name(body.name)?.unwrap_or(old.name.clone());
@@ -168,7 +168,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let tag = load(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(tag.project_id))?;
     sqlx::query("DELETE FROM tags WHERE id = ?")
@@ -208,7 +208,7 @@ pub async fn set_device_tags(
     if ids.len() > 100 {
         return Err(AppError::bad("At most 100 tags per device"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, device_id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let mut names = Vec::new();

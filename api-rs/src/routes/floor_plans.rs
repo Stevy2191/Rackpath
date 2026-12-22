@@ -75,7 +75,7 @@ pub async fn put_image(
         .map_err(AppError::internal)?;
 
     let result: AppResult<(Floor, Option<String>)> = async {
-        let mut tx = state.pool.begin().await?;
+        let mut tx = crate::db::begin(&state.pool).await?;
         let old = load_floor(&mut tx, id).await?;
         sqlx::query("UPDATE floors SET plan_image = ?, plan_image_type = ?, plan_width = ?, plan_height = ?, updated_at = ? WHERE id = ?")
             .bind(&name)
@@ -153,7 +153,7 @@ pub async fn delete_image(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Floor, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let old = load_floor(&mut tx, id).await?;

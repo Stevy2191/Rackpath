@@ -101,7 +101,7 @@ shorter than a 42U one):
 - **Rows:** give racks a **Row** (`A`, `B`…) and a **Position in the row**
   (1 is leftmost, seen from the front) when adding or editing them. Each row
   is drawn left to right; racks without a row come last, by code.
-- **Front / Rear** switches every rack at once. From the rear a row is seen
+- **Front / Back** switches every rack at once. From the back a row is seen
   from the other aisle, so its order is mirrored.
 - **Click a free U** in any rack to add a device, or bring in one that's at
   the site but not in a rack yet. **Click a device** to see it.
@@ -116,11 +116,11 @@ shorter than a 42U one):
 **type** (two-post or four-post open frame, enclosed cabinet, wall-mount
 cabinet, wall-mount bracket, or other), its width and depth, and its
 **manufacturer** and **model** for tracking. The rack page shows the
-**front and rear elevations**:
+**front and back**, drawn to scale:
 
 - **Click a free U** to add a new device there, or to bring in one that's
   at the site but not in a rack yet; **drag** a device to move it.
-- Positions go in **half-U** steps. A device can be full depth or front/rear
+- Positions go in **half-U** steps. A device can be full depth or front/back
   only, full width or a left/right half.
 - **Zero-U** devices (vertical PDUs, cable managers) mount on the sides.
 - **Shelves** (the *Shelf / tray* type) hold devices that don't mount on
@@ -128,11 +128,19 @@ cabinet, wall-mount bracket, or other), its width and depth, and its
   then click it and use **Add on shelf** or **Bring one in**. What's
   on a shelf is drawn side by side inside it (three mini PCs share the 1U),
   and you drag them to match the order they stand in.
-- Devices with ports show them on their face, like the real front panel
-  (two rows, odd ports on top, once there are more than eight). Green ports
-  are cabled, blue ones have an end device plugged in. **Ports: VLAN**
-  colours them by VLAN instead. **Click a port** to see what's on it and to
-  plug in an end device (see [Cabling](cabling.md#end-devices-on-switch-ports)).
+- **Ports** are drawn where they are on the device: network ports, fibre
+  cages and power sockets. A port is in use, free, or (on a patch panel) has
+  no wire behind it. **Colour by: VLAN** shows VLANs instead.
+- From the back you see the backs of devices. One with its ports on the other
+  side says so: *ports on the front*.
+- **Turn around**, in a device's panel, is for a device mounted backwards. It
+  keeps its place and its cables.
+- **Find in this rack** highlights devices and ports by name; the buttons
+  above the drawing zoom in and out, and **Fit** shows the whole width.
+- With the keyboard: Tab to a device or its first port, the arrow keys go from
+  port to port, Enter opens one and Escape closes it.
+- **Click a port** to see where its cable goes, connect or unplug it, or plug
+  in an end device (see [Cabling](cabling.md#seeing-cables-in-the-rack)).
 - The **patching view** lists every port in the rack with both cables, its
   VLANs and where the chain ends (see [Cabling](cabling.md)).
 - The **power** tab sums the load per feed (see

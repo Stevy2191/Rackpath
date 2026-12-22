@@ -392,7 +392,7 @@ pub async fn create(
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Write, &Chain::project(project_id))?;
     let name = check_name(&body.name)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO topologies (project_id, name, description, viewport, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -446,7 +446,7 @@ pub async fn save(
     JsonBody(body): JsonBody<DiagramIn>,
 ) -> AppResult<Json<Value>> {
     let name = check_name(&body.name)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     if body.expected_version.is_some_and(|v| v != old.version) {
@@ -490,7 +490,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row = load(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(row.project_id))?;
     sqlx::query("DELETE FROM topologies WHERE id = ?")

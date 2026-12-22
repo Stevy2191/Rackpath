@@ -56,14 +56,13 @@ pub async fn login(
         });
     }
 
-    let mut tx = state.pool.begin().await?;
     let user = sqlx::query_as::<_, UserRow>(concat!(
         "SELECT ",
         crate::user_columns!(),
         " FROM users WHERE username = ?"
     ))
     .bind(&username)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&state.pool)
     .await?;
 
     let verified = match &user {
@@ -76,8 +75,27 @@ pub async fn login(
             }
         }
     };
+    // Checking a password is slow, so it's done before the transaction, which
+    // would hold up everyone's saves. The account must still be as it was.
+    let rehash = match verified.ok && verified.needs_rehash {
+        true => Some(crate::passwords::hash(&body.password).await?),
+        false => None,
+    };
+    let mut tx = crate::db::begin(&state.pool).await?;
+    let same: Option<bool> = match &user {
+        Some(u) => {
+            sqlx::query_scalar(
+                "SELECT password_hash = ? AND disabled_at IS NULL FROM users WHERE id = ?",
+            )
+            .bind(&u.password_hash)
+            .bind(u.id)
+            .fetch_optional(&mut *tx)
+            .await?
+        }
+        None => None,
+    };
     let user = match user {
-        Some(u) if verified.ok && u.disabled_at.is_none() => u,
+        Some(u) if verified.ok && same == Some(true) => u,
         other => {
             state.limiter.record_failure(&[&user_key, &ip_key]);
             let actor = other.as_ref().map(|u| (u.id, u.username.as_str()));
@@ -95,9 +113,9 @@ pub async fn login(
     };
     state.limiter.clear(&user_key);
 
-    if verified.needs_rehash {
+    if let Some(hash) = rehash {
         sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-            .bind(crate::passwords::hash(&body.password).await?)
+            .bind(hash)
             .bind(user.id)
             .execute(&mut *tx)
             .await?;
@@ -197,7 +215,7 @@ pub async fn mfa(
             "No two-factor code is needed for this session",
         ));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let ok = check_second_factor(
         &state,
         &mut tx,
@@ -245,7 +263,7 @@ pub async fn logout(
     Extension(ctx): Extension<RequestCtx>,
     current: CurrentUser,
 ) -> AppResult<Response> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("DELETE FROM sessions WHERE id = ?")
         .bind(current.session_id)
         .execute(&mut *tx)
@@ -321,7 +339,7 @@ pub async fn change_password(
     {
         return Err(AppError::forbidden("Current password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?",
     )
@@ -438,7 +456,7 @@ pub async fn totp_enable(
         AppError::bad("That code is not correct. Check the time on your phone and try again.")
     })?;
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE users SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled = 1,
          totp_last_step = ?, updated_at = ? WHERE id = ?",
@@ -494,7 +512,7 @@ pub async fn totp_disable(
     {
         return Err(AppError::forbidden("Password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     if !check_second_factor(
         &state,
         &mut tx,
@@ -544,7 +562,7 @@ pub async fn regenerate_recovery_codes(
     {
         return Err(AppError::forbidden("Password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     if !check_second_factor(
         &state,
         &mut tx,
@@ -616,7 +634,7 @@ pub async fn revoke_session(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let owner: Option<i64> = sqlx::query_scalar("SELECT user_id FROM sessions WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)

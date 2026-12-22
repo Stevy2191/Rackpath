@@ -7,7 +7,8 @@
 //! * **Saving** replaces the whole template (`PUT`). Devices made from it
 //!   are brought in line in the same transaction:
 //!   - ports are matched by code; ports that still exist keep their cables,
-//!     VLANs and addresses, and only their template attributes change;
+//!     VLANs and addresses, and only their template attributes change (not
+//!     those changed on the port itself);
 //!   - ports that disappear are deleted (their cables with them);
 //!   - a cable that no longer fits a changed port is removed;
 //!   - a device that no longer fits its rack moves to Unplaced.
@@ -37,7 +38,7 @@ use crate::auth::CurrentUser;
 use crate::cabling;
 use crate::domain::cabling::{Role, Side};
 use crate::domain::device_types::validate_key;
-use crate::domain::media::{self, CableType, Connector, PortMedia};
+use crate::domain::media::{self, CableType, Connector};
 use crate::domain::permissions::{Action, Chain};
 use crate::domain::rack::{check_fit, height_to_half, Face as RackFace, Mount, Slot};
 use crate::domain::templates::{self as tpl, grid_for, Face, Generated, Group, Numbering};
@@ -64,6 +65,9 @@ pub struct GroupIn {
     pub numbering: Option<String>,
     #[serde(default)]
     pub start: Option<u32>,
+    /// Keep `start` wherever the group sits.
+    #[serde(default)]
+    pub start_fixed: bool,
     #[serde(default)]
     pub connector: Option<String>,
     #[serde(default)]
@@ -268,6 +272,7 @@ pub async fn prepare(
             prefix: g.prefix.clone(),
             numbering,
             start: g.start.unwrap_or(1),
+            start_fixed: g.start_fixed,
         });
         values.push(v);
     }
@@ -398,6 +403,7 @@ struct GroupRow {
     prefix: String,
     numbering: String,
     start_number: i64,
+    start_fixed: bool,
     medium: Option<String>,
     connector: Option<String>,
     transceiver: Option<String>,
@@ -413,7 +419,7 @@ struct GroupRow {
 /// The stored template in its input shape (for editing and re-validating).
 pub async fn load_input(conn: &mut SqliteConnection, row: &TemplateRow) -> AppResult<TemplateIn> {
     let groups = sqlx::query_as::<_, GroupRow>(
-        "SELECT face, grid_row, grid_col, rows, cols, prefix, numbering, start_number, medium, connector, transceiver,
+        "SELECT face, grid_row, grid_col, rows, cols, prefix, numbering, start_number, start_fixed, medium, connector, transceiver,
                 fiber_mode, role, requires_permanent, speed, poe, outlet_group, description
          FROM template_port_groups WHERE template_id = ? ORDER BY position",
     )
@@ -467,6 +473,7 @@ pub async fn load_input(conn: &mut SqliteConnection, row: &TemplateRow) -> AppRe
                 prefix: g.prefix,
                 numbering: Some(g.numbering),
                 start: Some(g.start_number as u32),
+                start_fixed: g.start_fixed,
                 connector: g.connector,
                 medium: g.medium,
                 transceiver: g.transceiver,
@@ -525,7 +532,7 @@ fn curve_json(c: &Option<Vec<CurvePoint>>) -> Option<String> {
 
 /// Writes a template (new when `id` is None) and its groups, overrides
 /// and elements. Returns its id.
-async fn store(
+pub(crate) async fn store(
     conn: &mut SqliteConnection,
     id: Option<i64>,
     project_id: Option<i64>,
@@ -617,8 +624,8 @@ async fn store(
         let grp = &p.groups[i];
         sqlx::query(
             "INSERT INTO template_port_groups (template_id, position, face, grid_row, grid_col, rows, cols, prefix, numbering,
-             start_number, medium, connector, transceiver, fiber_mode, role, requires_permanent, speed, poe, outlet_group,
-             description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             start_number, start_fixed, medium, connector, transceiver, fiber_mode, role, requires_permanent, speed, poe, outlet_group,
+             description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(i as i64)
@@ -630,6 +637,7 @@ async fn store(
         .bind(&grp.prefix)
         .bind(grp.numbering.as_str())
         .bind(i64::from(grp.start))
+        .bind(grp.start_fixed)
         .bind(&g.medium)
         .bind(&g.connector)
         .bind(&g.transceiver)
@@ -916,7 +924,7 @@ fn builtins() -> Vec<(&'static str, Value)> {
 
 /// Inserts any built-in template that isn't there yet.
 pub async fn seed_builtins(pool: &sqlx::SqlitePool) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     for (key, def) in builtins() {
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT id FROM device_templates WHERE builtin_key = ?")
@@ -961,7 +969,7 @@ pub async fn instantiate(
 #[derive(Serialize, Default)]
 pub struct DeviceImpact {
     device_id: i64,
-    path: String,
+    pub(crate) path: String,
     ports_added: Vec<String>,
     ports_removed: Vec<String>,
     ports_changed: Vec<String>,
@@ -970,10 +978,14 @@ pub struct DeviceImpact {
 }
 
 impl DeviceImpact {
-    fn destructive(&self) -> bool {
+    pub(crate) fn destructive(&self) -> bool {
         !self.ports_removed.is_empty() || !self.cables_removed.is_empty() || self.unplaced
     }
-    fn any(&self) -> bool {
+    /// What goes: ports, cables, and the device's place.
+    pub(crate) fn removals(&self) -> (&[String], &[String], bool) {
+        (&self.ports_removed, &self.cables_removed, self.unplaced)
+    }
+    pub(crate) fn any(&self) -> bool {
         self.destructive() || !self.ports_added.is_empty() || !self.ports_changed.is_empty()
     }
 }
@@ -991,7 +1003,7 @@ struct DeviceBits {
 }
 
 /// Brings one device in line with a changed template.
-async fn sync_device(
+pub(crate) async fn sync_device(
     conn: &mut SqliteConnection,
     device_id: i64,
     old: &Prepared,
@@ -1019,6 +1031,11 @@ async fn sync_device(
     let d = tpl::diff(&existing, &new.ports);
     let by_code: HashMap<&str, &Generated> =
         new.ports.iter().map(|g| (g.code.as_str(), g)).collect();
+    let old_values: HashMap<&str, &PortValues> = old
+        .ports
+        .iter()
+        .map(|g| (g.code.as_str(), &old.values[g.group]))
+        .collect();
 
     for (id, code) in &d.removed {
         let conns: Vec<i64> =
@@ -1045,38 +1062,74 @@ async fn sync_device(
         let Some(port) = rows.remove(id) else {
             continue;
         };
+        // Each attribute follows the template unless this port's was changed
+        // on its own. A port that wasn't in the old template (added by hand,
+        // now part of the layout) keeps what it is and only takes its side.
+        let was = old_values.get(code.as_str());
+        let connector = port.connector.as_deref().and_then(Connector::parse);
         // A cage port keeps the optic it holds while the cage stays the same.
-        let same_connector = port.connector.as_deref() == v.connector.map(Connector::name);
-        let (transceiver, medium) =
-            if same_connector && matches!(v.connector, Some(Connector::Cage(_))) {
-                (port.transceiver.clone(), port.medium.clone())
-            } else {
-                (
-                    v.transceiver.map(|t| t.name.to_string()),
-                    v.medium.as_str().to_string(),
-                )
-            };
-        let changed = port.face != v.face
-            || port.role != v.role.as_str()
-            || port.requires_permanent != v.requires_permanent
-            || port.medium != medium
-            || port.connector.as_deref() != v.connector.map(Connector::name)
-            || port.transceiver != transceiver
-            || port.fiber_mode != v.fiber_mode
-            || port.outlet_group != v.outlet_group
-            || port.sort_order != g.index as i64 + 1;
+        let cage = connector == v.connector && matches!(v.connector, Some(Connector::Cage(_)));
+        let new_media = !cage
+            && was.is_some_and(|o| {
+                connector == o.connector
+                    && (o.connector != v.connector
+                        || o.medium != v.medium
+                        || o.transceiver.map(|t| t.name) != v.transceiver.map(|t| t.name))
+            });
+        let mut to = port.clone();
+        if new_media {
+            to.connector = v.connector.map(|c| c.name().to_string());
+            to.medium = v.medium.as_str().to_string();
+            to.transceiver = v.transceiver.map(|t| t.name.to_string());
+            to.fiber_mode = v.fiber_mode.clone();
+        }
+        match was {
+            None => to.face = v.face.to_string(),
+            Some(o) => {
+                if port.face == o.face {
+                    to.face = v.face.to_string();
+                }
+                // Power ports are always active, whatever the port was.
+                if port.role == o.role.as_str() || (new_media && v.medium == media::Medium::Power) {
+                    to.role = v.role.as_str().to_string();
+                }
+                if port.requires_permanent == o.requires_permanent {
+                    to.requires_permanent = v.requires_permanent;
+                }
+                if port.outlet_group == o.outlet_group {
+                    to.outlet_group = v.outlet_group;
+                }
+                if !new_media
+                    && !cage
+                    && o.fiber_mode != v.fiber_mode
+                    && port.fiber_mode == o.fiber_mode
+                    && port.medium == "fiber"
+                {
+                    to.fiber_mode = v.fiber_mode.clone();
+                }
+            }
+        }
+        to.sort_order = g.index as i64 + 1;
+        let changed = to.face != port.face
+            || to.role != port.role
+            || to.requires_permanent != port.requires_permanent
+            || to.medium != port.medium
+            || to.connector != port.connector
+            || to.transceiver != port.transceiver
+            || to.fiber_mode != port.fiber_mode
+            || to.outlet_group != port.outlet_group;
         if !changed {
+            if to.sort_order != port.sort_order {
+                sqlx::query("UPDATE ports SET sort_order = ? WHERE id = ?")
+                    .bind(to.sort_order)
+                    .bind(id)
+                    .execute(&mut *conn)
+                    .await?;
+            }
             continue;
         }
         impact.ports_changed.push(code.clone());
         // Cables that no longer fit go.
-        let mine = |side: Side| PortMedia {
-            medium: media::Medium::parse(&medium).unwrap_or(media::Medium::Other),
-            connector: v.connector,
-            transceiver: transceiver.as_deref().and_then(media::Transceiver::parse),
-            speed: port.speed.and_then(|s| u32::try_from(s).ok()),
-            rear: v.role == Role::Passive && side == Side::Rear,
-        };
         for PluggedCable {
             side,
             cable_type,
@@ -1085,9 +1138,9 @@ async fn sync_device(
             far_side,
         } in cables_on(conn, *id).await?
         {
-            let fits = !(v.role == Role::Active && side == Side::Rear)
+            let fits = !(to.role() == Role::Active && side == Side::Rear)
                 && media::check_cable(
-                    &mine(side),
+                    &to.media(side),
                     &far.media(far_side),
                     cable_type.as_deref().and_then(CableType::parse),
                     length_m,
@@ -1115,15 +1168,15 @@ async fn sync_device(
             "UPDATE ports SET face = ?, role = ?, requires_permanent = ?, medium = ?, connector = ?, transceiver = ?,
              fiber_mode = ?, outlet_group = ?, sort_order = ?, updated_at = ? WHERE id = ?",
         )
-        .bind(v.face)
-        .bind(v.role.as_str())
-        .bind(v.requires_permanent)
-        .bind(&medium)
-        .bind(v.connector.map(Connector::name))
-        .bind(&transceiver)
-        .bind(&v.fiber_mode)
-        .bind(v.outlet_group)
-        .bind(g.index as i64 + 1)
+        .bind(&to.face)
+        .bind(&to.role)
+        .bind(to.requires_permanent)
+        .bind(&to.medium)
+        .bind(&to.connector)
+        .bind(&to.transceiver)
+        .bind(&to.fiber_mode)
+        .bind(to.outlet_group)
+        .bind(to.sort_order)
         .bind(now_ts())
         .bind(id)
         .execute(&mut *conn)
@@ -1297,7 +1350,7 @@ pub async fn create(
     JsonBody(body): JsonBody<TemplateIn>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Write, &Chain::project(project_id))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let p = prepare(&mut tx, Some(project_id), body).await?;
     let id = store(&mut tx, None, Some(project_id), None, &p).await?;
     let row = load_row(&mut tx, id).await?;
@@ -1358,7 +1411,7 @@ pub async fn update(
     Query(q): Query<SaveQuery>,
     JsonBody(body): JsonBody<SaveBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let (row, old) = load_prepared(&mut tx, id).await?;
     let project_id = can_edit(&current, &row)?;
     let new = prepare(&mut tx, Some(project_id), body.template).await?;
@@ -1437,7 +1490,7 @@ pub async fn duplicate(
     JsonBody(body): JsonBody<DuplicateBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Write, &Chain::project(body.project_id))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row = load_row(&mut tx, id).await?;
     can_read(&current, &row)?;
     let mut input = load_input(&mut tx, &row).await?;
@@ -1486,7 +1539,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row = load_row(&mut tx, id).await?;
     let project_id = can_edit(&current, &row)?;
     let count = device_count(&mut tx, id).await?;

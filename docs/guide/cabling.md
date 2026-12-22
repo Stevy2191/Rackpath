@@ -57,9 +57,9 @@ You can give a whole chain one **colour** to match the cables in the rack.
 ## End devices on switch ports
 
 Most things on a switch port aren't worth a cable record: a PC, a phone, a
-printer, an access point. Click the port on the rack's elevation and choose
+printer, an access point. Click the port on the rack's drawing and choose
 the device under **Plug in a device**; the list shows the devices at the
-rack's site. The port turns blue, and the device's page and the site's
+rack's site. The port shows as in use, and the device's page and the site's
 device list show **Switch port**: which switch and port it's on.
 
 If an [SNMP source](discovery.md) reads the switch's MAC table, the port's
@@ -69,6 +69,20 @@ one. Click **Disconnect** when it's unplugged. Each change is in the
 
 An end device can be plugged into one switch port at a time. Cabled ports
 (through a patch panel) still work as before.
+
+## Seeing cables in the rack
+
+A rack's page draws its devices with their ports, front and back.
+
+- **Point at a port** to see its cable and, above the drawing, where it
+  leads: `Core switch port 1 → Patch panel port 1 → Room 101 outlet port A`.
+  On a phone, tap the port.
+- **Click a port** for every step to the far end. **Connect a cable** and
+  **Unplug** are there too; unplugging asks first.
+- **Cables: All** draws every cable at once.
+- A cable that runs to the other side of the rack ends in a **front** or
+  **back** tag. One that leaves the rack is tagged with the device it goes to.
+  Permanent cables in the walls aren't drawn, but they're in the list of steps.
 
 ## The patching view
 

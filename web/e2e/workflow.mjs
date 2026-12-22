@@ -96,7 +96,7 @@ export default function (test, { base, shots }) {
     await page.getByRole('region', { name: 'Racks not in a row' }).getByText('RK03').waitFor();
     await snap(page, 'rack-row');
     // From the rear the row is mirrored.
-    await page.getByRole('button', { name: 'Rear', exact: true }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     assert.equal(await order(rowA), 'RK02 RK01');
     await page.getByRole('button', { name: 'Front', exact: true }).click();
 
@@ -153,7 +153,7 @@ export default function (test, { base, shots }) {
     await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
     const items = page.getByLabel(`On shelf ${shelf.code}`).locator('.shelf-item');
     await items.nth(2).waitFor();
-    const names = async () => (await items.locator('.rack-device-title').allInnerTexts()).join(' ');
+    const names = async () => (await items.locator('.rack-device-title').allTextContents()).join(' ');
     assert.equal(await names(), 'pve1 pve2 pve3');
     await items.nth(0).scrollIntoViewIfNeeded();
     await snap(page, 'shelf');

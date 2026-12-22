@@ -228,7 +228,7 @@ pub async fn create(
     current: CurrentUser,
     JsonBody(body): JsonBody<NewConnection>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_in(&mut tx, &ctx, &current, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -369,7 +369,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<ConnectionFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let (old, ends) = load(&mut tx, id).await?;
     require_edit(&mut tx, &current, id).await?;
     let cable_type = match body.cable_type {
@@ -428,7 +428,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let (c, _) = load(&mut tx, id).await?;
     require_edit(&mut tx, &current, id).await?;
     let description = cabling::describe(&mut tx, id).await?;
