@@ -3,12 +3,19 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { X } from 'lucide-react';
 import type { TemplateSummary } from '../../types';
 import { Field } from '../../ui';
-import { byBrand, searchModels } from './modelSearch.ts';
+import { byBrand, exactModel, searchModels } from './modelSearch.ts';
 
-export function ModelPicker({ models, picked, onPick }: { models: TemplateSummary[]; picked: TemplateSummary | null; onPick: (t: TemplateSummary | null) => void }) {
+export function ModelPicker({ models, picked, onPick, onOther }: {
+  models: TemplateSummary[];
+  picked: TemplateSummary | null;
+  onPick: (t: TemplateSummary | null) => void;
+  /** Something was typed that isn't in the list. */
+  onOther: (text: string) => void;
+}) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState(0);
+  // Which one Enter chooses: none until something is typed or an arrow is used.
+  const [at, setAt] = useState(-1);
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   const searching = text.trim() !== '';
@@ -25,7 +32,16 @@ export function ModelPicker({ models, picked, onPick }: { models: TemplateSummar
     onPick(t);
     setText('');
     setOpen(false);
-    setAt(0);
+    setAt(-1);
+  };
+  const leave = () => {
+    const typed = text.trim();
+    const same = exactModel(models, typed);
+    if (same) return pick(same);
+    if (typed) onOther(typed);
+    setText('');
+    setOpen(false);
+    setAt(-1);
   };
   const key = (e: KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -33,10 +49,11 @@ export function ModelPicker({ models, picked, onPick }: { models: TemplateSummar
       if (!open) return setOpen(true);
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setAt((i) => Math.max(0, Math.min(shown.length - 1, i + step)));
-    } else if (e.key === 'Enter' && open) {
+    } else if (e.key === 'Enter' && open && (active || searching)) {
       // Choose; don't send the form.
       e.preventDefault();
       if (active) pick(active);
+      else leave();
     } else if (e.key === 'Escape' && open) {
       // Close the list; the dialog stays.
       e.preventDefault();
@@ -61,8 +78,8 @@ export function ModelPicker({ models, picked, onPick }: { models: TemplateSummar
             value={open || !picked ? text : picked.name}
             onFocus={() => setOpen(true)}
             onClick={() => setOpen(true)}
-            onBlur={() => setOpen(false)}
-            onChange={(e) => { setText(e.target.value); setAt(0); setOpen(true); }}
+            onBlur={leave}
+            onChange={(e) => { setText(e.target.value); setAt(e.target.value.trim() ? 0 : -1); setOpen(true); }}
             onKeyDown={key}
           />
           {picked && !open && <button type="button" className="icon-btn" aria-label="Clear the model" onClick={() => pick(null)}><X size={15} /></button>}

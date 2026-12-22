@@ -122,3 +122,12 @@ test('a new block skips the names of ports that are not in the layout', () => {
   assert.equal(codes(d, 1)[0], '26');
   assert.equal(codes(add(d, 'fibre', grid, ['25', 'X9'])!, 2)[0], 'X10');
 });
+
+test('a device without a height takes that of the layout, until undone', () => {
+  const none = open(tpl([], { u_height: null }));
+  const two = startFrom(none, tpl([g({})], { u_height: 2 }), { rows: 8, cols: 48 })!;
+  assert.equal(toTemplate(two).u_height, 2);
+  assert.deepEqual(toTemplate(undo(two)), toTemplate(none));
+  const own = startFrom(open(tpl([])), tpl([g({})], { u_height: 2 }), grid)!;
+  assert.equal(toTemplate(own).u_height, 1);
+});

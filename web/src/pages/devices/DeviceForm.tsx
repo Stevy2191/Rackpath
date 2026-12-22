@@ -153,6 +153,7 @@ export function DeviceForm({
         <ModelPicker
           models={models}
           picked={model}
+          onOther={(text) => f.setValues((x) => (x.template_id ? x : { ...x, model: text }))}
           onPick={(t) => {
             const type = t && usableTypes.find((x) => x.key === t.device_type);
             f.setValues((x) => ({ ...x, template_id: t ? String(t.id) : '', device_type_id: type ? String(type.id) : x.device_type_id }));

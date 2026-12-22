@@ -62,7 +62,10 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
   const { grid, mates, can_edit: canEdit } = layout;
   const [draft, setDraft] = useState<Draft>(() => open(layout.template));
   const [picked, setPicked] = useState<number | null>(null);
-  const [scope, setScope] = useState<Scope>('model');
+  // A layout offered on the device's page: filled in, not saved. The offer is
+  // for this device; others with the same layout may be another model.
+  const offered = useSearchParams()[0].get('from');
+  const [scope, setScope] = useState<Scope>(offered ? 'device' : 'model');
   const [report, setReport] = useState<Report | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [asking, setAsking] = useState<Report | null>(null);
@@ -85,9 +88,6 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
     setDraft(n);
     setPicked(null);
   };
-  // A layout offered on the device's page: filled in, not saved.
-  const [params] = useSearchParams();
-  const offered = params.get('from');
   useEffect(() => {
     if (!offered || !canEdit) return;
     let live = true;

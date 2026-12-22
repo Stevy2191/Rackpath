@@ -448,8 +448,11 @@ async fn plan(
             "Someone else changed this layout. Reload to see it.".into(),
         ));
     }
-    // Only the layout comes from the request.
+    // Only the layout comes from the request, and a height where there is none.
     let mut input = l.template.clone();
+    if input.u_height.is_none() && l.head.u_half.is_none() {
+        input.u_height = body.template.u_height;
+    }
     input.port_groups = body.template.port_groups.clone();
     input.port_overrides = body.template.port_overrides.clone();
     input.elements = body.template.elements.clone();
@@ -537,6 +540,15 @@ pub async fn update(
     }
     let mut impacts = Vec::new();
     for &d in devices {
+        if old.u_half.is_none() && new.u_half.is_some() {
+            sqlx::query(
+                "UPDATE devices SET u_height_half = ? WHERE id = ? AND u_height_half IS NULL AND rack_id IS NULL",
+            )
+            .bind(new.u_half)
+            .bind(d)
+            .execute(&mut *tx)
+            .await?;
+        }
         if in_place.is_none() {
             sqlx::query("UPDATE devices SET template_id = ?, updated_at = ? WHERE id = ?")
                 .bind(template_id)

@@ -27,6 +27,14 @@ export function searchModels<T extends Item>(list: T[], text: string): T[] {
     .map((x) => x.item);
 }
 
+/** The one model with exactly this name or model number. */
+export function exactModel<T extends Item>(list: T[], text: string): T | null {
+  const key = (s: string | null) => words(s ?? '').join('');
+  const wanted = key(text);
+  const same = wanted ? list.filter((t) => key(t.model) === wanted || key(t.name) === wanted) : [];
+  return same.length === 1 ? same[0] : null;
+}
+
 /** Your own first, then brand by brand, then those of no brand. */
 export function byBrand<T extends Item>(list: T[]): { brand: string; items: T[] }[] {
   const groups = new Map<string, T[]>([[YOURS, []]]);

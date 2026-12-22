@@ -15,7 +15,7 @@ export interface Block {
 export interface Draft {
   base: TemplateIn;
   blocks: Block[];
-  past: Block[][];
+  past: Pick<Draft, 'base' | 'blocks'>[];
 }
 export type NewKind = 'network' | 'fibre' | 'power';
 export interface MadePort {
@@ -92,7 +92,7 @@ export function toTemplate(d: Draft): TemplateIn {
   };
 }
 
-const step = (d: Draft, blocks: Block[]): Draft => ({ ...d, blocks, past: [...d.past, d.blocks].slice(-STEPS) });
+const step = (d: Draft, blocks: Block[]): Draft => ({ ...d, blocks, past: [...d.past, { base: d.base, blocks: d.blocks }].slice(-STEPS) });
 const change = (d: Draft, i: number, f: (b: Block) => Block): Draft => {
   const b = f(d.blocks[i]);
   // Nothing changed: nothing to undo.
@@ -162,12 +162,13 @@ export function patch(d: Draft, i: number, ch: Partial<PortGroup>): Draft {
 
 export const remove = (d: Draft, i: number): Draft => step(d, d.blocks.filter((_, j) => j !== i));
 
-export const undo = (d: Draft): Draft => (d.past.length ? { ...d, blocks: d.past[d.past.length - 1], past: d.past.slice(0, -1) } : d);
+export const undo = (d: Draft): Draft => (d.past.length ? { ...d.past[d.past.length - 1], past: d.past.slice(0, -1) } : d);
 
-/** Replaces the blocks with another template's; null when they don't fit. */
+/** Replaces the blocks with another template's; null when they don't fit.
+ * A device without a height takes the template's. */
 export function startFrom(d: Draft, t: TemplateIn, grid: Grid): Draft | null {
   const fits = t.port_groups.every((g) => g.grid_row + g.rows <= grid.rows && g.grid_col + g.cols <= grid.cols);
-  return fits ? step(d, blocksOf(t)) : null;
+  return fits ? { ...step(d, blocksOf(t)), base: { ...d.base, u_height: d.base.u_height ?? t.u_height } } : null;
 }
 
 /** Why this can't be saved, or null. */

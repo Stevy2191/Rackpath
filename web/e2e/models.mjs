@@ -23,6 +23,10 @@ export default function (test, { base, shots }) {
     await find.click();
     await dlg.getByRole('group', { name: 'Ubiquiti' }).waitFor();
     await snap(page, 'model-list');
+    // Nothing is chosen before you type or use the arrow keys.
+    assert.equal(await dlg.locator('[role=option][aria-selected=true]').count(), 0);
+    await find.press('ArrowDown');
+    assert.equal(await dlg.locator('[role=option][aria-selected=true]').count(), 1);
     await find.fill('dream machine');
     await snap(page, 'model-search');
     assert.equal(await dlg.getByRole('listbox', { name: 'Models' }).getByRole('option').count(), 3);
@@ -32,7 +36,6 @@ export default function (test, { base, shots }) {
     await find.fill('no such thing');
     await dlg.getByText('No ready-made model by that name').waitFor();
     await find.fill('udm se');
-    await find.press('ArrowDown');
     await find.press('Enter');
     assert.match(await find.inputValue(), /Dream Machine Special Edition/);
     assert.equal(await dlg.getByLabel('Type').evaluate((e) => e.selectedOptions[0].text), 'Router');
@@ -40,6 +43,15 @@ export default function (test, { base, shots }) {
     // Another type drops the model again.
     await dlg.getByLabel('Type').selectOption({ label: 'Switch' });
     assert.equal(await find.inputValue(), '');
+    // Leaving the field: a full model name is chosen, anything else is kept as the model.
+    await find.fill('USW-Pro-48');
+    await find.press('Tab');
+    assert.match(await find.inputValue(), /\(USW-Pro-48\)/);
+    await dlg.getByRole('button', { name: 'Clear the model' }).click();
+    await find.fill('Workbench 9000');
+    await find.press('Tab');
+    assert.equal(await find.inputValue(), '');
+    assert.equal(await dlg.getByLabel('Model', { exact: true }).inputValue(), 'Workbench 9000');
     await find.fill('pro max 24');
     await dlg.getByRole('option', { name: /USW-Pro-Max-24-PoE/ }).click();
     await dlg.getByLabel('Name').fill('Upstairs');
@@ -73,6 +85,40 @@ export default function (test, { base, shots }) {
     await page.goto(`${base}/p/${s.pid}/devices/${a.id}`);
     await page.getByRole('heading', { name: /SW71/ }).first().waitFor();
     assert.equal(await page.getByText('Rackpath knows the ports').count(), 0);
+  });
+
+  test('models: an offer changes only the device it was made for', async (page) => {
+    const t = (await call(page, 'get', `/api/projects/${s.pid}/templates`)).templates.find((x) => x.builtin_key === 'switch-24').id;
+    const dev = (code, model) => call(page, 'post', `/api/projects/${s.pid}/devices`, { template_id: t, code, manufacturer: model ? 'Ubiquiti' : 'Example', model: model ?? 'Other 24', placement: { type: 'unplaced' } });
+    const [a, b] = [await dev('SW75', 'USW-Pro-24'), await dev('SW76')];
+    const count = async (d) => (await call(page, 'get', `/api/devices/${d.id}/ports`)).ports.length;
+    const before = await count(b);
+    await page.goto(`${base}/p/${s.pid}/devices/${a.id}`);
+    await page.getByRole('link', { name: 'Use the USW-Pro-24 layout?' }).click();
+    await page.locator('.layout-block [data-code="USP1"]').waitFor();
+    assert.equal(await page.getByLabel(/Just this one/).isChecked(), true);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const sure = page.getByRole('dialog').getByRole('button', { name: /Remove|Save/ });
+    await Promise.race([sure.waitFor().then(() => sure.click()), page.getByText('Layout saved').last().waitFor()]);
+    await page.getByText('Layout saved').last().waitFor();
+    assert.equal(await count(a), 28);
+    assert.equal(await count(b), before);
+  });
+
+  test('models: a device without a height takes the model’s', async (page) => {
+    const d = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'nvr', code: 'NVR71', manufacturer: 'Ubiquiti', model: 'UNVR-Pro', placement: { type: 'unplaced' } });
+    assert.equal(d.u_height, null);
+    await page.goto(`${base}/p/${s.pid}/devices/${d.id}`);
+    await page.getByRole('link', { name: 'Use the UNVR-Pro layout?' }).click();
+    await page.locator('.layout-block [data-code="PSU1"]').waitFor();
+    // Taking it back takes the height back too: nothing left to save.
+    await page.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
+    await page.getByLabel('Start from a common layout').selectOption({ label: 'UniFi Network Video Recorder Pro (UNVR-Pro)' });
+    await page.locator('.layout-block [data-code="PSU1"]').waitFor();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Layout saved').last().waitFor();
+    assert.equal((await call(page, 'get', `/api/devices/${d.id}`)).u_height, 2);
   });
 
   test('models: too high for the device says so', async (page) => {
