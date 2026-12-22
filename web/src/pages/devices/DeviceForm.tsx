@@ -7,6 +7,7 @@ import { FormModal, SelectField, Spinner, TextArea, TextField } from '../../ui';
 import { num, useDeviceTypes, useForm, useTemplates } from '../places/common';
 import { MoveDialog } from '../places/Move';
 import { useSites } from '../places/Sites';
+import { ModelPicker } from './ModelPicker';
 
 export const STATUSES = ['planned', 'active', 'spare', 'faulty', 'retired'] as const;
 const statusOptions = STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }));
@@ -72,9 +73,9 @@ export function DeviceForm({
   const typeKey = usableTypes.find((t) => String(t.id) === typeId)?.key;
   // Rack-mount kinds get a height wherever they're added (also unplaced).
   const rackish = ['rack', 'either'].includes(usableTypes.find((t) => String(t.id) === typeId)?.placement ?? '') && placement.type !== 'room' && placement.type !== 'tray';
-  // Templates (model port layouts) for the chosen type.
-  const usableTemplates = (templates.data ?? []).filter((t) => t.device_type === typeKey);
-  const source: 'type' | 'template' = f.values.template_id && usableTemplates.some((t) => String(t.id) === f.values.template_id) ? 'template' : 'type';
+  // Ready-made models of any type that can go here; picking one sets the type.
+  const models = (templates.data ?? []).filter((t) => usableTypes.some((x) => x.key === t.device_type));
+  const model = models.find((t) => String(t.id) === f.values.template_id && t.device_type === typeKey) ?? null;
 
   const setValues = f.setValues;
 
@@ -118,8 +119,8 @@ export function DeviceForm({
           body.hostname = v.hostname;
           body.mac = v.mac || null;
         }
-        if (source === 'template') {
-          body.template_id = Number(v.template_id);
+        if (model) {
+          body.template_id = model.id;
         } else {
           body.device_type_id = Number(typeId);
           body.manufacturer = v.manufacturer;
@@ -148,18 +149,17 @@ export function DeviceForm({
           options={[{ value: '', label: 'Choose a site…' }, ...siteList.map((s) => ({ value: String(s.id), label: s.name }))]}
         />
       )}
-      {usableTemplates.length > 0 && (
-        <SelectField
-          label="Template (optional)"
-          hint="A model with its ports, height and power already set up"
-          {...f.bind('template_id')}
-          options={[
-            { value: '', label: 'None: enter the model yourself' },
-            ...usableTemplates.map((t) => ({ value: String(t.id), label: `${t.name}${t.u_height ? ` (${t.u_height}U)` : ''}${t.builtin ? ' · built-in' : ''}` })),
-          ]}
+      {models.length > 0 && (
+        <ModelPicker
+          models={models}
+          picked={model}
+          onPick={(t) => {
+            const type = t && usableTypes.find((x) => x.key === t.device_type);
+            f.setValues((x) => ({ ...x, template_id: t ? String(t.id) : '', device_type_id: type ? String(type.id) : x.device_type_id }));
+          }}
         />
       )}
-      {source === 'type' && (
+      {!model && (
         <div className="grid-3">
           <TextField label="Manufacturer" {...f.bind('manufacturer')} />
           <TextField label="Model" {...f.bind('model')} />

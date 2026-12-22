@@ -10,10 +10,19 @@ Open **Templates** in the sidebar.
 
 ### Built-in templates
 
-Rackpath ships with common ones: 24/48-port switches, 24/48-port patch
+Rackpath knows nearly 50 **UniFi** rack models (switches, Dream Machines,
+gateways, recorders and power gear) with their ports where they are on the
+device, front and back, and numbered as printed on it. Under **Find a model**
+when you add a device, type part of the name, like "Pro Max 24".
+
+Devices imported from UniFi get the layout of their model by themselves. A
+device you already had is never changed: its page offers the layout, and you
+see it in the editor before you save.
+
+There are also general ones: 24/48-port switches, 24/48-port patch
 panels, a 24-port fibre panel, 1U/2U servers, a firewall, 1500 VA and
 3000 VA UPSes, a battery module, horizontal and vertical PDUs, a wall outlet
-and an access point. Built-ins can't be edited: **Duplicate** one into your
+and an access point. Built-ins can't be edited: **Make a copy** in your
 project and change the copy.
 
 ### Designing a template
@@ -101,3 +110,10 @@ A rack's **Power** tab adds it all up per feed:
 - outlets used per bank;
 - warnings: overloaded, above 80%, a redundant pair that can't carry the
   load alone, devices with no cord, or no draw recorded.
+
+## Sources
+
+The UniFi models were drawn by hand from Ubiquiti's published product
+pictures and specifications, and checked against the public-domain (CC0)
+[NetBox device type library](https://github.com/netbox-community/devicetype-library).
+Rackpath contains none of their pictures, and isn't connected to Ubiquiti.

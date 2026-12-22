@@ -104,7 +104,8 @@ export default function (test, { base, shots }) {
 
     await page.getByRole('button', { name: 'Add device' }).click();
     await dlg.getByLabel('Type').selectOption({ label: 'Switch' });
-    await dlg.getByLabel('Template (optional)').selectOption({ index: 1 });
+    await dlg.getByLabel('Find a model').fill('switch 24 ports');
+    await dlg.getByLabel('Find a model').press('Enter');
     await dlg.getByLabel('Lowest U').fill('20');
     await page.getByRole('button', { name: 'Save' }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });

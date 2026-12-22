@@ -247,6 +247,8 @@ export interface Device {
   notes: string | null;
   on_tray?: Device[];
   can_edit?: boolean;
+  /** A ready-made layout for its model, when it has none. */
+  suggested_layout?: { template_id: number; model: string } | null;
 }
 
 export interface DeviceType {

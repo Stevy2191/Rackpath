@@ -10,6 +10,7 @@ import {
   DRAWING_W, FACE_W, FACE_X, GUTTER, LABEL_H, NAME_W, RAIL, ROW_H, SHELF_NAME, TOP, U_H,
   drawingHeight, drawnDevices, drawnPorts, shelfItems, sideName, slotBox, uAt, uLabel,
   type Box, type DrawnDevice, type DrawnPort, type RackPlacement, type ShelfItem, type Side,
+  noteFits,
 } from './geometry.ts';
 import { PLUG, PortArt, type PortColour } from './PortArt.tsx';
 
@@ -117,7 +118,7 @@ const DeviceDrawing = memo(function DeviceDrawing({ d, ports, items, labels, sel
         <path className="rack-device-edge" d={`M${box.x + 2} ${box.y + 1}H${box.x + box.w - 2}`} />
         <rect className="rack-status" x={box.x} y={box.y} width="6" height={box.h} rx="2" />
         <Words className="rack-device-title" text={name} sub={look.numbers ? (device.name ? device.code : (device.model ?? device.device_type.label)) : null} box={text} size={look.size} />
-        {d.note && !shelf && <Words className="rack-note" text={d.note} max={1} anchor="middle" size={look.size} box={{ x: box.x + NAME_W * k, y: box.y, w: box.w - NAME_W * k - 10, h: box.h }} />}
+        {d.note && !shelf && noteFits(d, ports, look.size) && <Words className="rack-note" text={d.note} max={1} anchor="middle" size={look.size} box={{ x: box.x + NAME_W * k, y: box.y, w: box.w - NAME_W * k - 10, h: box.h }} />}
       </g>
       {portList(ports)}
       {shelf && (

@@ -2,14 +2,15 @@
 // blocks of ports, moved by dragging, with the arrow keys or with buttons.
 // It changes the picture and the port list, never the device itself.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Link, useBlocker, useParams } from 'react-router-dom';
+import { Link, useBlocker, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, Save, Trash2, Undo2 } from 'lucide-react';
 import { ApiError, api } from '../../../api';
 import { useProject } from '../../../layout/Shell';
 import { link } from '../../../links';
-import type { Device, ListedPort, PortGroup, Template, TemplateImpact, TemplateIn } from '../../../types.ts';
+import type { Device, ListedPort, PortGroup, Template, TemplateImpact, TemplateIn, TemplateSummary } from '../../../types.ts';
 import { Button, Card, ErrorBox, Field, Modal, PageHeader, SelectField, Spinner, message, useLoad, useToast } from '../../../ui';
 import { useMedia } from '../../cabling/media';
+import { byBrand } from '../../devices/modelSearch.ts';
 import { useGoBack } from '../common';
 import { portUse } from './cables.ts';
 import { CELL, LABEL_H, PORT_H, ROW_H } from './geometry.ts';
@@ -77,6 +78,24 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
   const body = (confirm?: string | null) => ({ template, scope, version: layout.version, confirm });
   const name = device.name ?? device.code;
   const names = new Map(mates.map((m) => [m.id, m.name]));
+
+  const use = (t: Template) => {
+    const n = startFrom(draft, t, grid);
+    if (!n) return toast.error(t.u_height ? `“${t.name}” is ${t.u_height}U high. Set this device’s height to that first.` : `“${t.name}” doesn’t fit this device’s height.`);
+    setDraft(n);
+    setPicked(null);
+  };
+  // A layout offered on the device's page: filled in, not saved.
+  const [params] = useSearchParams();
+  const offered = params.get('from');
+  useEffect(() => {
+    if (!offered || !canEdit) return;
+    let live = true;
+    api.get<Template>(`/api/templates/${offered}`).then((t) => live && use(t), (e) => live && toast.error(e));
+    return () => {
+      live = false;
+    };
+  }, [offered]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // What saving would remove, a moment after each change.
   useEffect(() => {
@@ -172,12 +191,7 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
               <CommonLayouts
                 projectId={project.id}
                 type={layout.template.device_type}
-                onPick={(t) => {
-                  const n = startFrom(draft, t, grid);
-                  if (!n) return toast.error(`“${t.name}” doesn’t fit this device’s height.`);
-                  setDraft(n);
-                  setPicked(null);
-                }}
+                onPick={use}
               />
             </div>
           )}
@@ -275,15 +289,12 @@ function Removed({ devices, names }: { devices: TemplateImpact[]; names: Map<num
 
 function CommonLayouts({ projectId, type, onPick }: { projectId: number; type: string; onPick: (t: Template) => void }) {
   const toast = useToast();
-  const list = useLoad(() => api.get<{ templates: { id: number; name: string; device_type: string; builtin: boolean }[] }>(`/api/projects/${projectId}/templates`).then((r) => r.templates.filter((t) => t.device_type === type)), [projectId, type]);
+  const list = useLoad(() => api.get<{ templates: TemplateSummary[] }>(`/api/projects/${projectId}/templates`).then((r) => r.templates.filter((t) => t.device_type === type)), [projectId, type]);
   if (!list.data?.length) return null;
   return (
     <select className="input" aria-label="Start from a common layout" value="" onChange={(e) => api.get<Template>(`/api/templates/${e.target.value}`).then(onPick, toast.error)}>
       <option value="">Start from a common layout…</option>
-      {[false, true].map((builtin) => {
-        const some = list.data!.filter((t) => t.builtin === builtin);
-        return some.length > 0 && <optgroup key={String(builtin)} label={builtin ? 'Built in' : 'Yours'}>{some.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>;
-      })}
+      {byBrand(list.data).map((g) => <optgroup key={g.brand} label={g.brand}>{g.items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}
     </select>
   );
 }

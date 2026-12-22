@@ -370,6 +370,10 @@ pub async fn get_one(
     v["power"] = json!(super::power::load_device_power(&mut conn, id).await?);
     v["trail"] = super::sites::trail(&mut conn, "device", id).await?;
     v["can_edit"] = json!(current.principal.can(Action::Write, &placed.chain));
+    v["suggested_layout"] = super::templates::suggested(&mut conn, id)
+        .await?
+        .map(|(template_id, model)| json!({ "template_id": template_id, "model": model }))
+        .into();
     Ok(Json(v))
 }
 

@@ -105,6 +105,28 @@ async fn built_in_templates_make_devices() {
         .await;
     assert!(list["templates"].as_array().unwrap().len() >= 15, "{list}");
 
+    // A real model has its real ports, numbered as printed on it.
+    let max = builtin(&app, &c, s.project, "unifi-usw-pro-max-24-poe").await;
+    let (_, t) = app.get(&c, &format!("/api/templates/{max}")).await;
+    let port = |code: &str| {
+        let all = t["ports"].as_array().unwrap();
+        all.iter().find(|p| p["code"] == code).unwrap().clone()
+    };
+    assert_eq!(t["ports"].as_array().unwrap().len(), 28);
+    assert_eq!(port("8")["row"], port("1")["row"], "all in one row");
+    assert_eq!(port("26")["col"], 43);
+    assert_eq!(port("PSU1")["face"], "rear");
+    // A device takes its name, size and ports from it.
+    let d = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{}/devices", s.project),
+        json!({ "template_id": max }),
+    )
+    .await;
+    assert_eq!(d["model"], "USW-Pro-Max-24-PoE");
+    assert_eq!(d["manufacturer"], "Ubiquiti");
+
     let sw = builtin(&app, &c, s.project, "switch-48").await;
     let (_, t) = app.get(&c, &format!("/api/templates/{sw}")).await;
     let codes: Vec<&str> = t["ports"]

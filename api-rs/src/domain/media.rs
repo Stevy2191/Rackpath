@@ -106,6 +106,7 @@ pub enum FiberConn {
 /// inlet or plug (C13 takes C14; NEMA 5-15R takes 5-15P).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlugFamily {
+    C5,
     C13,
     C15,
     C19,
@@ -118,6 +119,10 @@ pub enum PlugFamily {
     Schuko,
     Bs1363,
     Dc,
+    /// Power over USB-C.
+    UsbC,
+    /// Ubiquiti's own backup power link.
+    Usp,
     /// UPS to external battery module.
     Battery,
 }
@@ -166,6 +171,8 @@ pub const CONNECTORS: &[(&str, Connector)] = &[
     ("USB", Connector::Usb),
     ("F", Connector::F),
     ("BNC", Connector::Bnc),
+    ("C5", plug(PlugFamily::C5, true)),
+    ("C6", plug(PlugFamily::C5, false)),
     ("C13", plug(PlugFamily::C13, true)),
     ("C14", plug(PlugFamily::C13, false)),
     ("C15", plug(PlugFamily::C15, true)),
@@ -188,6 +195,10 @@ pub const CONNECTORS: &[(&str, Connector)] = &[
     ("Schuko plug", plug(PlugFamily::Schuko, false)),
     ("BS 1363 socket", plug(PlugFamily::Bs1363, true)),
     ("BS 1363 plug", plug(PlugFamily::Bs1363, false)),
+    ("USB-C outlet", plug(PlugFamily::UsbC, true)),
+    ("USB-C", plug(PlugFamily::UsbC, false)),
+    ("USP Connect outlet", plug(PlugFamily::Usp, true)),
+    ("USP Connect", plug(PlugFamily::Usp, false)),
     ("DC", plug(PlugFamily::Dc, false)),
     ("Battery", plug(PlugFamily::Battery, false)),
     ("Other", Connector::Other),
@@ -699,6 +710,11 @@ fn check_power(a: Plug, b: Plug, v: &mut Verdict) -> Result<(), Incompatible> {
             if a.outlet { "outlet" } else { "inlet" }
         )));
     }
+    if (a.family == PlugFamily::Usp) != (b.family == PlugFamily::Usp) {
+        return Err(Incompatible(
+            "A USP Connect port only connects to another USP Connect port".into(),
+        ));
+    }
     if a.family != b.family {
         let (o, i) = if a.outlet { (a, b) } else { (b, a) };
         v.warnings.push(format!(
@@ -1120,6 +1136,17 @@ mod tests {
         assert_eq!(ok("C19", "C14", None).unwrap().warnings.len(), 1);
         assert!(ok("C13", "C13", None).is_err(), "two outlets");
         assert!(ok("C14", "NEMA 5-15P", None).is_err(), "two inlets");
+        // The small, USB-C and UniFi backup power sockets.
+        for (o, i) in [
+            ("C5", "C6"),
+            ("USB-C outlet", "USB-C"),
+            ("USP Connect outlet", "USP Connect"),
+        ] {
+            assert!(ok(o, i, None).unwrap().warnings.is_empty(), "{o}");
+            assert!(ok(o, o, None).is_err(), "{o}");
+        }
+        assert!(ok("C13", "USP Connect", None).is_err());
+        assert!(ok("USP Connect outlet", "C14", None).is_err());
         assert!(ok("Battery", "Battery", cable("Battery cable")).is_ok());
         assert!(ok("Battery", "C14", None).is_err());
         assert!(ok("C13", "C14", cable("Battery cable")).is_err());

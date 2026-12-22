@@ -288,6 +288,11 @@ export function DevicePage() {
         onChange={(t) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })}
       />
       <div className="tab-panel">
+        {(tab === 'overview' || tab === 'ports') && canWrite && d.suggested_layout && (
+          <p className="small">
+            Rackpath knows the ports of this model. <Link to={link.layout(project.id, d.id, d.suggested_layout.template_id)}>Use the {d.suggested_layout.model} layout?</Link>
+          </p>
+        )}
         {tab === 'overview' && (
           <>
           {d.missing_from_source_at && (

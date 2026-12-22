@@ -15,3 +15,4 @@ pub mod power;
 pub mod rack;
 pub mod templates;
 pub mod totp;
+pub mod unifi_models;

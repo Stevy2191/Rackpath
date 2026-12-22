@@ -27,7 +27,7 @@ export default function (test, { base, shots, allow }) {
     await page.goto(`${base}/p/${s.pid}`);
     await page.getByRole('link', { name: 'Templates' }).click();
     await page.getByRole('heading', { name: 'Device templates' }).waitFor();
-    assert.ok((await page.getByText('built-in').count()) > 5);
+    await page.getByText('built-in', { exact: true }).nth(5).waitFor({ state: 'attached' });
     await page.getByRole('button', { name: 'New template' }).click();
     await page.getByLabel('Name').fill('Access 8');
     await page.getByRole('button', { name: 'Create' }).click();

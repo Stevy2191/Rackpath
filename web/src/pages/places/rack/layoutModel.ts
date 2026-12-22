@@ -34,7 +34,7 @@ const MOST = 99; // ports in a block
 /** Zero-U devices are a tall strip: ports run down instead of across. */
 export const isStrip = (grid: Grid) => grid.cols <= 8;
 export const blockCount = (b: Block) => b.group.rows * b.group.cols;
-export const isPowerGroup = (g: PortGroup) => g.medium === 'power' || /^(C\d|NEMA|Schuko|BS 1363|DC$|Battery)/.test(g.connector ?? '');
+export const isPowerGroup = (g: PortGroup) => g.medium === 'power' || /^(C\d|USB-C|USP Connect|NEMA|Schuko|BS 1363|DC$|Battery)/.test(g.connector ?? '');
 
 /** Front before back, then left to right, then top down. */
 function order(blocks: Block[]): number[] {

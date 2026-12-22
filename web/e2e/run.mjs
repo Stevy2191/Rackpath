@@ -62,7 +62,7 @@ let expectedFailures = 0;
 const allow = (pattern) => allowed.push(pattern);
 export const ctx = { base, password, shots, allow };
 
-const mods = process.env.E2E_ONLY ? process.env.E2E_ONLY.split(',') : ['auth', 'places', 'cabling', 'layout', 'ipam', 'library', 'admin', 'sources', 'moves', 'exports', 'workflow'];
+const mods = process.env.E2E_ONLY ? process.env.E2E_ONLY.split(',') : ['auth', 'places', 'cabling', 'layout', 'models', 'ipam', 'library', 'admin', 'sources', 'moves', 'exports', 'workflow'];
 for (const m of mods) (await import(`./${m}.mjs`)).default(test, ctx);
 
 const browser = await chromium.launch();

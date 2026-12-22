@@ -1,0 +1,84 @@
+// Ready-made models. Runs after places.mjs: signed in, project ACME, room SR1.
+import { strict as assert } from 'node:assert';
+import { join } from 'node:path';
+
+export default function (test, { base, shots }) {
+  const snap = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }));
+  const s = {};
+  const call = async (page, method, path, data) => {
+    const r = await page.request[method](base + path, data ? { data } : undefined);
+    assert.ok(r.ok(), `${method} ${path}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+
+  test('models: found by name when adding a device, with the keyboard', async (page) => {
+    s.pid = (await call(page, 'get', '/api/projects')).find((p) => p.code === 'ACME').id;
+    const room = (await call(page, 'get', `/api/projects/${s.pid}/places`)).find((p) => p.kind === 'room' && p.path.endsWith('/SR1'));
+    s.rack = (await call(page, 'post', `/api/rooms/${room.id}/racks`, { code: 'RK70', u_height: 12 })).id;
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    await page.getByRole('button', { name: 'Add a device at U10' }).click();
+    await page.getByRole('button', { name: 'A new device' }).click();
+    const dlg = page.getByRole('dialog');
+    const find = dlg.getByLabel('Find a model');
+    await find.click();
+    await dlg.getByRole('group', { name: 'Ubiquiti' }).waitFor();
+    await snap(page, 'model-list');
+    await find.fill('dream machine');
+    await snap(page, 'model-search');
+    assert.equal(await dlg.getByRole('listbox', { name: 'Models' }).getByRole('option').count(), 3);
+    // Escape closes the list, not the dialog.
+    await find.press('Escape');
+    assert.equal(await dlg.getByRole('listbox').count(), 0);
+    await find.fill('no such thing');
+    await dlg.getByText('No ready-made model by that name').waitFor();
+    await find.fill('udm se');
+    await find.press('ArrowDown');
+    await find.press('Enter');
+    assert.match(await find.inputValue(), /Dream Machine Special Edition/);
+    assert.equal(await dlg.getByLabel('Type').evaluate((e) => e.selectedOptions[0].text), 'Router');
+    assert.equal(await dlg.getByLabel('Height (U)').count(), 0);
+    // Another type drops the model again.
+    await dlg.getByLabel('Type').selectOption({ label: 'Switch' });
+    assert.equal(await find.inputValue(), '');
+    await find.fill('pro max 24');
+    await dlg.getByRole('option', { name: /USW-Pro-Max-24-PoE/ }).click();
+    await dlg.getByLabel('Name').fill('Upstairs');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const d = (await call(page, 'get', `/api/racks/${s.rack}`)).devices[0];
+    assert.equal(d.model, 'USW-Pro-Max-24-PoE');
+    assert.equal((await call(page, 'get', `/api/devices/${d.id}/ports`)).ports.length, 28);
+    await page.locator(`.rack-device[data-device="${d.code}"] .rack-port[data-port="26"]`).waitFor();
+  });
+
+  test('models: a device you already had is offered its layout and keeps its cables', async (page) => {
+    const dev = (code, u) => call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'switch', code, manufacturer: 'Ubiquiti', model: 'USW-Pro-24-PoE', placement: { type: 'rack', rack_id: s.rack, u } });
+    const [a, b] = [await dev('SW71', 6), await dev('SW72', 4)];
+    for (const d of [a, b]) await call(page, 'post', `/api/devices/${d.id}/ports/bulk`, { count: 8 });
+    const port = async (d) => (await call(page, 'get', `/api/devices/${d.id}/ports`)).ports.find((p) => p.code === '3');
+    const before = await port(a);
+    await call(page, 'post', '/api/connections', { kind: 'patch', a: { port_id: before.id }, b: { port_id: (await port(b)).id } });
+    await page.goto(`${base}/p/${s.pid}/devices/${a.id}`);
+    await snap(page, 'model-offer');
+    await page.getByRole('link', { name: 'Use the USW-Pro-24-PoE layout?' }).click();
+    await page.locator('.layout-block [data-code="26"]').waitFor();
+    assert.equal((await call(page, 'get', `/api/devices/${a.id}/ports`)).ports.length, 8, 'nothing before Save');
+    await snap(page, 'model-offer-editor');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Layout saved').last().waitFor();
+    assert.equal((await call(page, 'get', `/api/devices/${a.id}/ports`)).ports.length, 28);
+    const after = await port(a);
+    assert.equal(after.id, before.id);
+    assert.ok(after.front, 'its cable is still there');
+    await page.goto(`${base}/p/${s.pid}/devices/${a.id}`);
+    await page.getByRole('heading', { name: /SW71/ }).first().waitFor();
+    assert.equal(await page.getByText('Rackpath knows the ports').count(), 0);
+  });
+
+  test('models: too high for the device says so', async (page) => {
+    const d = await call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'nvr', code: 'NVR70', manufacturer: 'Ubiquiti', model: 'UNVR-Pro', placement: { type: 'rack', rack_id: s.rack, u: 1 } });
+    await page.goto(`${base}/p/${s.pid}/devices/${d.id}`);
+    await page.getByRole('link', { name: 'Use the UNVR-Pro layout?' }).click();
+    await page.getByText('is 2U high. Set this device’s height to that first.').waitFor();
+  });
+}

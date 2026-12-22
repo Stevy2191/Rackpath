@@ -75,6 +75,19 @@ a:hover { text-decoration: underline; }
 .search-hit .path { font-family: var(--font-mono); font-size: 0.85rem; }
 .search-hit .detail { color: var(--color-text-muted); font-size: 0.8rem; font-family: var(--font-mono); }
 
+/* Choosing a ready-made model by name. */
+.model-picker { position: relative; }
+.model-picker > .icon-btn { position: absolute; right: 0.25rem; top: 50%; transform: translateY(-50%); }
+.model-list {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; max-height: 19rem; overflow: auto; padding: 0.25rem 0;
+  background: var(--color-bg-elevated); border: 1px solid var(--color-border-strong); border-radius: 8px;
+  box-shadow: 0 10px 30px var(--color-shadow);
+}
+.model-list > p { margin: 0.4rem 0.75rem; }
+.model-brand { padding: 0.5rem 0.75rem 0.2rem; font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); }
+.model-option { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 0.75rem; cursor: pointer; }
+.model-option:hover, .model-option[aria-selected=true] { background: var(--color-accent-bg); }
+
 /* ---------------------------------------------------------------- controls */
 
 .btn {

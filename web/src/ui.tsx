@@ -51,6 +51,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 export function message(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
   return 'Something went wrong';
 }
 

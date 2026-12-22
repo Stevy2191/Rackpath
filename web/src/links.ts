@@ -12,7 +12,8 @@ export const link = {
   rack: (p: number, id: number) => `/p/${p}/racks/${id}`,
   devices: (p: number) => `/p/${p}/devices`,
   device: (p: number, id: number) => `/p/${p}/devices/${id}`,
-  layout: (p: number, id: number) => `/p/${p}/devices/${id}/layout`,
+  /** The layout editor, filled in from a template if given. */
+  layout: (p: number, id: number, from?: number) => `/p/${p}/devices/${id}/layout${from ? `?from=${from}` : ''}`,
   port: (p: number, id: number) => `/p/${p}/ports/${id}`,
   ipam: (p: number) => `/p/${p}/ipam`,
   vlans: (p: number) => `/p/${p}/vlans`,

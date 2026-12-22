@@ -260,7 +260,10 @@ async fn unifi_network_with_dhcp() {
         .unwrap()
         .clone();
     assert_eq!(gw["device_type"]["key"], "router");
-    assert_eq!(gw["model"], "UDMPRO");
+    assert_eq!(
+        gw["model"], "UDM-Pro",
+        "the name people know, not UniFi's code"
+    );
     assert_eq!(gw["source"], "integration");
     let (_, sw) = app.get(&c, &format!("/api/devices/{}", id(&mine))).await;
     assert_eq!(sw["code"], "CORE");
@@ -870,6 +873,91 @@ async fn wlans_of(app: &TestApp, c: &Client, p: i64) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn unifi_models_bring_their_layout() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let p = app.project(&c, "MODELS").await;
+    let mut data = unifi_data();
+    data["devices"] = json!([
+        { "_id": "d1", "mac": "f0:9f:c2:00:00:01", "ip": "192.168.1.1", "name": "Gateway", "type": "udm", "model": "UDMPRO" },
+        { "_id": "d2", "mac": "f0:9f:c2:00:00:02", "ip": "192.168.1.2", "name": "Core", "type": "usw", "model": "USPM24P" },
+        { "_id": "d3", "mac": "f0:9f:c2:00:00:03", "ip": "192.168.1.3", "name": "Old", "type": "usw", "model": "USPM24P" },
+        { "_id": "d4", "mac": "f0:9f:c2:00:00:04", "ip": "192.168.1.4", "name": "Desk", "type": "usw", "model": "US8P60" },
+        { "_id": "d5", "mac": "f0:9f:c2:00:00:05", "ip": "192.168.1.5", "name": "Outlets", "type": "usp", "model": "USPPDUP" },
+    ]);
+    let (url, _mock) = unifi_mock(data).await;
+    // Documented by hand, with a port of its own.
+    let old = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/devices"),
+        json!({ "device_type": "switch", "code": "OLD", "mac": "f0:9f:c2:00:00:03" }),
+    )
+    .await;
+    post_ok(
+        &app,
+        &c,
+        &format!("/api/devices/{}/ports/bulk", id(&old)),
+        json!({ "count": 2 }),
+    )
+    .await;
+    let i = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{p}/integrations"),
+        json!({ "kind": "unifi", "name": "UDM", "base_url": url, "auth_kind": "api_key", "secret": "good-key" }),
+    )
+    .await;
+    let sync = format!("/api/integrations/{}/sync", id(&i));
+    let (s, r) = app.post(&c, &sync, json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+
+    let (_, all) = app.get(&c, &format!("/api/projects/{p}/devices")).await;
+    let find = |mac: &str| {
+        let all = all["devices"].as_array().unwrap();
+        id(all.iter().find(|d| d["mac"] == mac).unwrap())
+    };
+    let ports = |d: i64| {
+        let (app, c) = (&app, &c);
+        async move {
+            let (_, r) = app.get(c, &format!("/api/devices/{d}/ports")).await;
+            r["ports"].as_array().unwrap().len()
+        }
+    };
+    let core = find("f0:9f:c2:00:00:02");
+    let (_, d) = app.get(&c, &format!("/api/devices/{core}")).await;
+    assert_eq!(d["model"], "USW-Pro-Max-24-PoE");
+    assert_eq!(d["u_height"], 1.0);
+    assert!(d["template_id"].is_number());
+    assert!(d["suggested_layout"].is_null());
+    assert_eq!(ports(core).await, 28, "24, two uplinks, two for power");
+    let (_, d) = app
+        .get(&c, &format!("/api/devices/{}", find("f0:9f:c2:00:00:05")))
+        .await;
+    assert_eq!(d["device_type"]["key"], "pdu", "known by its model");
+    assert_eq!(d["u_height"], 2.0);
+
+    // One that was there keeps its ports, and gets an offer.
+    let (_, d) = app.get(&c, &format!("/api/devices/{}", id(&old))).await;
+    assert_eq!(ports(id(&old)).await, 2);
+    assert!(d["template_id"].is_null());
+    assert_eq!(d["suggested_layout"]["model"], "USW-Pro-Max-24-PoE");
+    assert!(d["suggested_layout"]["template_id"].is_number());
+
+    // No layout for this one, so none is made up.
+    let desk = find("f0:9f:c2:00:00:04");
+    let (_, d) = app.get(&c, &format!("/api/devices/{desk}")).await;
+    assert_eq!(d["model"], "US8P60");
+    assert_eq!(ports(desk).await, 0);
+    assert!(d["suggested_layout"].is_null());
+
+    // Again: nothing to do.
+    let (_, r) = app.post(&c, &sync, json!({})).await;
+    assert_eq!(r["changed"], 0, "{r}");
+    assert_eq!(ports(core).await, 28);
+}
+
+#[tokio::test]
 async fn unifi_wifi_networks() {
     let app = spawn().await;
     let c = app.owner().await;
@@ -1230,14 +1318,8 @@ async fn records_gone_from_the_source_can_be_removed() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, ports) = app
-        .post(
-            &c,
-            &format!("/api/devices/{gw}/ports/bulk"),
-            json!({ "count": 2, "connector": "rj45" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{ports}");
+    // Its model brought its ports.
+    let (_, ports) = app.get(&c, &format!("/api/devices/{gw}/ports")).await;
     let (a, b) = (
         ports["ports"][0]["id"].as_i64().unwrap(),
         ports["ports"][1]["id"].as_i64().unwrap(),
