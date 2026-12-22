@@ -44,7 +44,7 @@ pub async fn seed_builtins(conn: &mut SqliteConnection, project_id: i64) -> AppR
 /// Seeds built-ins for every project (run at startup, so projects created
 /// before this release, and new built-ins in later releases, are covered).
 pub async fn seed_all(pool: &sqlx::SqlitePool) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM projects")
         .fetch_all(&mut *tx)
         .await?;
@@ -129,7 +129,7 @@ pub async fn create(
     let prefix = validate_prefix(body.prefix.as_deref().unwrap_or("")).map_err(AppError::bad)?;
     let placement = Placement::parse(body.placement.as_deref().unwrap_or("either"))
         .ok_or_else(|| AppError::bad("placement must be floor, rack or either"))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let now = now_ts();
     let id = sqlx::query(
         "INSERT INTO device_types (project_id, key, label, prefix, placement, icon, is_builtin, created_at, updated_at)
@@ -167,7 +167,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<TypeFields>,
 ) -> AppResult<Json<DeviceType>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load(&mut tx, id).await?;
     require(&current, Action::Manage, &Chain::project(old.project_id))?;
     if body.key.is_some() {
@@ -237,7 +237,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let t = load(&mut tx, id).await?;
     require(&current, Action::Manage, &Chain::project(t.project_id))?;
     if t.is_builtin {

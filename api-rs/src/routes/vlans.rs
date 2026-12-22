@@ -155,7 +155,7 @@ pub async fn create_vlan(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<VlanFields>,
 ) -> AppResult<(StatusCode, Json<Vlan>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let vlan = create_vlan_in(&mut tx, &ctx, &current, project_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(vlan)))
@@ -215,7 +215,7 @@ pub async fn update_vlan(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<VlanFields>,
 ) -> AppResult<Json<Vlan>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_vlan(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     let vid = body.vid.unwrap_or(old.vid);
@@ -261,7 +261,7 @@ pub async fn delete_vlan(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let vlan = load_vlan(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(vlan.project_id))?;
     let ports: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM port_vlans WHERE vlan_id = ?")
@@ -412,7 +412,7 @@ pub async fn create_wlan(
     let vlan_id = body.vlan_id.flatten();
     let description = clean_text(body.description);
     check_len("description", &description, 255)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let code = project_code(&mut tx, project_id).await?;
     check_wlan(&mut tx, project_id, &ssid, &security, vlan_id).await?;
     let now = now_ts();
@@ -454,7 +454,7 @@ pub async fn update_wlan(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<WlanFields>,
 ) -> AppResult<Json<Wlan>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_wlan(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     let ssid = merge_text(body.ssid, Some(old.ssid.clone()));
@@ -499,7 +499,7 @@ pub async fn delete_wlan(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let wlan = load_wlan(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(wlan.project_id))?;
     let ports: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ports WHERE wlan_id = ?")

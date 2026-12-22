@@ -56,7 +56,7 @@ pub async fn login(
         });
     }
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let user = sqlx::query_as::<_, UserRow>(concat!(
         "SELECT ",
         crate::user_columns!(),
@@ -197,7 +197,7 @@ pub async fn mfa(
             "No two-factor code is needed for this session",
         ));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let ok = check_second_factor(
         &state,
         &mut tx,
@@ -245,7 +245,7 @@ pub async fn logout(
     Extension(ctx): Extension<RequestCtx>,
     current: CurrentUser,
 ) -> AppResult<Response> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("DELETE FROM sessions WHERE id = ?")
         .bind(current.session_id)
         .execute(&mut *tx)
@@ -321,7 +321,7 @@ pub async fn change_password(
     {
         return Err(AppError::forbidden("Current password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, must_change_password = 0, updated_at = ? WHERE id = ?",
     )
@@ -438,7 +438,7 @@ pub async fn totp_enable(
         AppError::bad("That code is not correct. Check the time on your phone and try again.")
     })?;
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE users SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled = 1,
          totp_last_step = ?, updated_at = ? WHERE id = ?",
@@ -494,7 +494,7 @@ pub async fn totp_disable(
     {
         return Err(AppError::forbidden("Password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     if !check_second_factor(
         &state,
         &mut tx,
@@ -544,7 +544,7 @@ pub async fn regenerate_recovery_codes(
     {
         return Err(AppError::forbidden("Password is incorrect"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     if !check_second_factor(
         &state,
         &mut tx,
@@ -616,7 +616,7 @@ pub async fn revoke_session(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let owner: Option<i64> = sqlx::query_scalar("SELECT user_id FROM sessions WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)

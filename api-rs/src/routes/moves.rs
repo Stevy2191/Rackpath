@@ -112,7 +112,7 @@ pub async fn move_resource(
     current: CurrentUser,
     JsonBody(body): JsonBody<MoveBody>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let mut report = Report::default();
     let kind = body.resource.kind.as_str();
     let scope = match kind {

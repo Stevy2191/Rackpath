@@ -44,6 +44,30 @@ Rackpath shows exactly what will happen to each device:
 If anything would be removed, you type the template's name to confirm. Ports
 added to a device by hand are never touched.
 
+## Port layout of a device
+
+You don't need templates to say where a device's ports are. Select the device
+in its rack (or open its **Ports** tab) and choose **Edit port layout**. It
+shows the front and back together. It only changes the picture and the port
+list, never the device itself.
+
+- **Add** a block of network, fibre or power ports, or **start from a common
+  layout**.
+- **Move** a block by dragging it, also to the other side. The arrow keys and
+  the buttons do the same. Ports keep their names, so their cables stay right.
+- **Click a block** to choose how many ports it has, one row or two, and front
+  or back. **More options** has the first number, letters before the number,
+  numbering, connector and speed.
+- **Undo** takes back one change at a time.
+
+If several devices share the layout, choose **All devices like this** or
+**Just this one**. If saving would remove ports or cables, you see the list
+first and have to confirm it.
+
+Built-in templates never change: saving makes your project its own copy, which
+you'll find under Templates. A device without a template gets one from the
+ports it has.
+
 ## Power
 
 ### Power ports and cords

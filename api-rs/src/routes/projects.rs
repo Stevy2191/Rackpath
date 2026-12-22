@@ -97,7 +97,7 @@ pub async fn create(
     let code = normalize_code(&body.code).map_err(AppError::bad)?;
     let name = clean_name(&body.name)?;
     let now = now_ts();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let id = sqlx::query("INSERT INTO projects (code, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&code)
         .bind(&name)
@@ -154,7 +154,7 @@ pub async fn update(
         Some(d) => Some(d.trim().to_string()).filter(|d| !d.is_empty()),
         None => old.description.clone(),
     };
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE projects SET code = ?, name = ?, description = ?, updated_at = ? WHERE id = ?",
     )
@@ -206,7 +206,7 @@ pub async fn remove(
     if !body.confirm_code.trim().eq_ignore_ascii_case(&project.code) {
         return Err(AppError::bad("Type the project's code to confirm deletion"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     audit::record(
         &mut tx,
         &ctx,

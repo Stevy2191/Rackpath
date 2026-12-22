@@ -17,6 +17,7 @@ import { FloorPage } from './pages/places/Floor';
 import { LocationPage } from './pages/places/Locations';
 import { SitePage, SitesPage } from './pages/places/Sites';
 import { RackPage } from './pages/places/Rack';
+import { LayoutPage } from './pages/places/rack/LayoutEditor';
 import { RoomPage } from './pages/places/Room';
 
 export const projectRoutes: ReactNode = (
@@ -30,6 +31,7 @@ export const projectRoutes: ReactNode = (
     <Route path="racks/:id" element={<RackPage />} />
     <Route path="devices" element={<DevicesPage />} />
     <Route path="devices/:id" element={<DevicePage />} />
+    <Route path="devices/:id/layout" element={<LayoutPage />} />
     <Route path="ports/:id" element={<PortPage />} />
     <Route path="ipam" element={<IpamPage />} />
     <Route path="ipam/prefixes/:id" element={<PrefixPage />} />

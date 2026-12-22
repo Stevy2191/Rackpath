@@ -100,6 +100,7 @@ test('undo goes back one step at a time', () => {
   assert.equal(undo(e).blocks[0].group.face, 'rear');
   assert.deepEqual(undo(undo(e)).blocks, d.blocks);
   assert.equal(undo(d), d);
+  assert.equal(move(d, 0, 'front', 0, -1, grid), d, 'nothing moved, nothing to undo');
 });
 
 test('starting from another layout is one step, and has to fit', () => {

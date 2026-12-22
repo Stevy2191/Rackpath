@@ -234,7 +234,7 @@ export function DevicesPage() {
 }
 
 export function DevicePage() {
-  const { project } = useProject();
+  const { project, canWrite } = useProject();
   const { id } = useParams();
   const toast = useToast();
   const goBack = useGoBack();
@@ -348,6 +348,7 @@ export function DevicePage() {
           )}
           </>
         )}
+        {tab === 'ports' && canWrite && d.device_type.key !== 'tray' && <p><Link to={link.layout(project.id, d.id)}>Edit port layout</Link></p>}
         {tab === 'ports' && <PortsPanel projectId={project.id} deviceId={d.id} canEdit={!!d.can_edit && d.placement.type !== 'unplaced'} />}
         {tab === 'ports' && d.placement.type === 'unplaced' && <p className="small muted">Cables are drawn between devices in a building; put it in a rack (or a building) first.</p>}
         {tab === 'power' && <DevicePowerPanel projectId={project.id} deviceId={d.id} typeKey={d.device_type.key} canEdit={!!d.can_edit} />}

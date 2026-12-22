@@ -261,6 +261,7 @@ async fn one_device_only() {
         json!({ "project_id": s.project }),
     )
     .await);
+    let t0 = builtin(&app, &c, s.project, "switch-48").await;
     let mut ds = Vec::new();
     for u in [10, 12, 14] {
         ds.push(device(&app, &c, &s, u, json!({ "template_id": own })).await);
@@ -276,6 +277,15 @@ async fn one_device_only() {
     assert_ne!(mine, before.0);
     let (_, t) = app.get(&c, &format!("/api/templates/{mine}")).await;
     assert_eq!(t["name"], "Switch, 24 ports + 4 SFP+ (SW10)");
+    // A built-in's copy for one device says which, too.
+    let one = device(&app, &c, &s, 16, json!({ "template_id": t0 })).await;
+    device(&app, &c, &s, 18, json!({ "template_id": t0 })).await;
+    let l = layout(&app, &c, one.id).await;
+    let (_, v) = put(&app, &c, one.id, "", save(&l, "device")).await;
+    let (_, copy) = app
+        .get(&c, &format!("/api/templates/{}", v["template_id"]))
+        .await;
+    assert_eq!(copy["name"], "Switch, 48 ports + 4 SFP+ (SW16)");
     // Alone on its template now: the next edit changes it in place.
     let l = layout(&app, &c, ds[0].id).await;
     let (st, v) = put(&app, &c, ds[0].id, "", save(&l, "device")).await;
@@ -425,4 +435,40 @@ async fn viewers_can_read_but_not_save() {
         put(&app, &stranger, a.id, "", save(&l, "device")).await.0,
         expected
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn saves_at_the_same_moment_all_work() {
+    let app = std::sync::Arc::new(spawn().await);
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let t = builtin(&app, &c, s.project, "switch-24").await;
+    let mut ds = Vec::new();
+    for u in [10, 12, 14, 16, 18, 20] {
+        ds.push(
+            device(&app, &c, &s, u, json!({ "template_id": t }))
+                .await
+                .id,
+        );
+    }
+    let mut work = Vec::new();
+    for (n, d) in ds.into_iter().enumerate() {
+        let (app, c, rack) = (app.clone(), c.clone(), s.rack);
+        work.push(tokio::spawn(async move {
+            for i in 0..15 {
+                let (st, v) = if n % 2 == 0 {
+                    let l = layout(&app, &c, d).await;
+                    put(&app, &c, d, "", save(&l, "device")).await
+                } else {
+                    let u = 10 + 2 * n + i % 2;
+                    let at = json!({ "placement": { "type": "rack", "rack_id": rack, "u": u } });
+                    app.patch(&c, &format!("/api/devices/{d}"), at).await
+                };
+                assert_eq!(st, StatusCode::OK, "{v}");
+            }
+        }));
+    }
+    for w in work {
+        w.await.unwrap();
+    }
 }

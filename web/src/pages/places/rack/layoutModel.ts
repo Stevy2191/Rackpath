@@ -93,7 +93,11 @@ export function toTemplate(d: Draft): TemplateIn {
 }
 
 const step = (d: Draft, blocks: Block[]): Draft => ({ ...d, blocks, past: [...d.past, d.blocks].slice(-STEPS) });
-const change = (d: Draft, i: number, f: (b: Block) => Block) => step(d, d.blocks.map((b, j) => (j === i ? f(b) : b)));
+const change = (d: Draft, i: number, f: (b: Block) => Block): Draft => {
+  const b = f(d.blocks[i]);
+  // Nothing changed: nothing to undo.
+  return JSON.stringify(b) === JSON.stringify(d.blocks[i]) ? d : step(d, d.blocks.map((x, j) => (j === i ? b : x)));
+};
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, Math.round(n)));
 const inside = (g: PortGroup, grid: Grid): PortGroup => ({ ...g, grid_row: clamp(g.grid_row, 0, grid.rows - g.rows), grid_col: clamp(g.grid_col, 0, grid.cols - g.cols) });
 const touch = (a: PortGroup, b: PortGroup, gap = 0) =>

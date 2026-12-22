@@ -292,7 +292,7 @@ pub async fn create_site(
     let address = merge_text(body.address, None);
     check_len("Address", &address, 255)?;
     let notes = merge_text(body.notes, None);
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)
@@ -359,7 +359,7 @@ pub async fn update_site(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<SiteFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_site(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(old.project_id))?;
     let name = match body.name {
@@ -445,7 +445,7 @@ pub async fn delete_site(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let site = load_site(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(site.project_id))?;
     let c = counts(&mut tx, site.project_id).await?;
@@ -600,7 +600,7 @@ pub async fn add_site_vlan(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<NewVlan>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let site = load_site(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(site.project_id))?;
     let vid = body

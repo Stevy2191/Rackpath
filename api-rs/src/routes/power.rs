@@ -218,7 +218,7 @@ pub async fn put_device_power(
     JsonBody(mut body): JsonBody<PowerSpec>,
 ) -> AppResult<Json<PowerSpec>> {
     body.validate()?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let old = load_device_power(&mut tx, id).await?.unwrap_or_default();

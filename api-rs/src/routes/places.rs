@@ -364,7 +364,7 @@ pub async fn create_location(
     let mut values = location_values(body, None);
     check_len("Name", &values[0], 255)?;
     check_len("Site", &values[SITE], 100)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)
@@ -444,7 +444,7 @@ pub async fn update_location(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<LocationFields>,
 ) -> AppResult<Json<WithPath<Location>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Location, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let old = load_location(&mut tx, id).await?;
@@ -527,7 +527,7 @@ pub async fn delete_location(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteBody = super::optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Location, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let code: String = sqlx::query_scalar("SELECT code FROM locations WHERE id = ?")
@@ -642,7 +642,7 @@ pub async fn create_floor(
     Path(location_id): Path<i64>,
     JsonBody(body): JsonBody<FloorFields>,
 ) -> AppResult<(StatusCode, Json<WithPath<Floor>>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let parent = hierarchy::get(&mut tx, ScopeType::Location, location_id).await?;
     require(&current, Action::Write, &parent.chain)?;
     let code = code_or_400(body.code.as_deref().unwrap_or(""))?;
@@ -718,7 +718,7 @@ pub async fn update_floor(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<FloorFields>,
 ) -> AppResult<Json<WithPath<Floor>>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Floor, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let old = load_floor(&mut tx, id).await?;
@@ -790,7 +790,7 @@ pub async fn delete_floor(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteBody = super::optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Floor, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let floor = load_floor(&mut tx, id).await?;
@@ -914,7 +914,7 @@ pub async fn create_room(
     Path(floor_id): Path<i64>,
     JsonBody(body): JsonBody<RoomFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let parent = hierarchy::get(&mut tx, ScopeType::Floor, floor_id).await?;
     require(&current, Action::Write, &parent.chain)?;
     let code = code_or_400(body.code.as_deref().unwrap_or(""))?;
@@ -990,7 +990,7 @@ pub async fn update_room(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<RoomFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Room, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let old = load_room(&mut tx, id).await?;
@@ -1074,7 +1074,7 @@ pub async fn delete_room(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteBody = super::optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Room, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let room = load_room(&mut tx, id).await?;

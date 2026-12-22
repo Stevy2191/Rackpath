@@ -492,6 +492,34 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .port-list .mono { flex: 0 0 3.2rem; }
 .confirm { padding: 0.75rem; border-radius: 8px; background: var(--color-danger-bg); }
 .row.wrap { flex-wrap: wrap; }
+/* The port layout editor */
+.layout-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.layout-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; align-items: start; }
+.layout-touch { display: none; }
+@media (pointer: coarse) { .layout-touch { display: inline; } .layout-mouse { display: none; } }
+.layout-tools select { width: auto; max-width: 100%; }
+.layout-scroll { overflow-x: auto; }
+.layout-drawing { display: block; width: 100%; min-width: 720px; user-select: none; -webkit-user-select: none; font-family: var(--font-sans); }
+.layout-drawing.strip { min-width: 0; }
+.layout-side { fill: var(--color-text-muted); font-size: 16px; font-weight: 600; }
+.layout-body { fill: #3a4452; stroke: #0b0e13; stroke-width: 1.5; }
+.layout-empty { fill: #aab5c3; font-size: 13px; pointer-events: none; }
+.layout-block { cursor: grab; outline: none; }
+.layout-frame { fill: rgba(11, 14, 19, 0.28); stroke: #7b8696; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.layout-block:hover .layout-frame { stroke: #d5dce5; }
+.layout-block.selected .layout-frame { stroke: #4adede; stroke-width: 2.5; stroke-dasharray: none; }
+.layout-block:focus-visible .layout-frame { stroke: #fff; stroke-width: 3; }
+.layout-name { fill: #eef2f7; font-family: var(--font-mono); pointer-events: none; }
+.layout-drawing.dragging, .layout-drawing.dragging * { cursor: grabbing; }
+.layout-choice { display: flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+.layout-choice .small { display: block; overflow-wrap: anywhere; }
+.layout-removed { overflow-wrap: anywhere; }
+.layout-removed ul { margin: 0; padding-left: 1.1rem; }
+.layout-page details > summary { cursor: pointer; }
+.layout-page details > .stack { margin-top: 0.75rem; }
+@media (max-width: 700px) {
+  .layout-page .btn, .layout-page .segmented button, .layout-page .input, .layout-page summary { min-height: 44px; }
+}
 .rack-side { position: sticky; top: 0.75rem; max-height: calc(100vh - 1.5rem); overflow: auto; outline: none; }
 @media (max-width: 900px) {
   .rack-side { position: static; max-height: none; }

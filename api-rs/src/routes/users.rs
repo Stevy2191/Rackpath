@@ -135,7 +135,7 @@ pub async fn create(
         None => (random_password(), true),
     };
     let now = now_ts();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let id = sqlx::query(
         "INSERT INTO users (username, email, display_name, password_hash, must_change_password, created_at, updated_at)
          VALUES (?, ?, ?, ?, 1, ?, ?)",
@@ -214,7 +214,7 @@ pub async fn update(
         None => target.disabled_at.clone(),
     };
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("UPDATE users SET email = ?, display_name = ?, disabled_at = ?, updated_at = ? WHERE id = ?")
         .bind(&email)
         .bind(&display_name)
@@ -261,7 +261,7 @@ pub async fn remove(
             "You can't delete your own account or the owner's",
         ));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     audit::record(
         &mut tx,
         &ctx,
@@ -290,7 +290,7 @@ pub async fn reset_password(
         return Err(AppError::bad("Use change password for your own account"));
     }
     let temporary = random_password();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, must_change_password = 1, updated_at = ? WHERE id = ?",
     )
@@ -321,7 +321,7 @@ pub async fn reset_two_factor(
     require_account_admin(&current)?;
     let target = target_user(&state, id).await?;
     guard_owner(&current, &target)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("UPDATE users SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled = 0, totp_last_step = NULL, updated_at = ? WHERE id = ?")
         .bind(now_ts())
         .bind(id)
@@ -373,7 +373,7 @@ pub async fn revoke_sessions(
         let target = target_user(&state, id).await?;
         guard_owner(&current, &target)?;
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let removed = sqlx::query("DELETE FROM sessions WHERE user_id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -433,7 +433,7 @@ pub async fn add_grant(
 ) -> AppResult<(StatusCode, Json<Vec<GrantView>>)> {
     let (role, scope_type) = parse_grant(&body)?;
     let target = target_user(&state, id).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let scope = resolve_scope(&mut tx, scope_type, body.scope_id).await?;
     if !current.principal.can_grant(role, &scope.chain) {
         return Err(AppError::forbidden(
@@ -475,7 +475,7 @@ pub async fn remove_grant(
     Path((id, grant_id)): Path<(i64, i64)>,
 ) -> AppResult<StatusCode> {
     let target = target_user(&state, id).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row: Option<(String, String, Option<i64>)> = sqlx::query_as(
         "SELECT role, scope_type, scope_id FROM role_grants WHERE id = ? AND user_id = ?",
     )

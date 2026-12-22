@@ -53,7 +53,7 @@ pub async fn create(
     if body.grants.is_empty() {
         return Err(AppError::bad("An invitation needs at least one grant"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let mut stored = Vec::new();
     for g in &body.grants {
         let (role, scope_type) = parse_grant(g)?;
@@ -162,7 +162,7 @@ pub async fn revoke(
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
     owned_pending(&state, &current, id).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("UPDATE invitations SET revoked_at = ? WHERE id = ?")
         .bind(now_ts())
         .bind(id)
@@ -189,7 +189,7 @@ pub async fn reissue(
     owned_pending(&state, &current, id).await?;
     let token = random_token();
     let expires_at = ts_in(VALID_FOR);
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     sqlx::query("UPDATE invitations SET token_hash = ?, expires_at = ? WHERE id = ?")
         .bind(sha256_hex(&token))
         .bind(&expires_at)
@@ -310,7 +310,7 @@ pub async fn accept(
         return Err(AppError::bad("The password can't be your username"));
     }
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     // The inviter must still be allowed to give every grant.
     let inviter_id = invitation
         .invited_by

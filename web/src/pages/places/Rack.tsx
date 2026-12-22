@@ -120,7 +120,7 @@ export function RackPage() {
 }
 
 function OneRack() {
-  const { project } = useProject();
+  const { project, canWrite } = useProject();
   const { id } = useParams();
   const toast = useToast();
   const goBack = useGoBack();
@@ -348,6 +348,7 @@ function OneRack() {
                 />
                 <div className="row wrap">
                   <Link to={link.device(project.id, sel.id)}>Open device</Link>
+                  {canWrite && sel.device_type.key !== 'tray' && <Link to={link.layout(project.id, sel.id)}>Edit port layout</Link>}
                   {edit && sel.placement.type === 'rack' && sel.placement.u != null && (
                     <Button variant="ghost" icon={<FlipHorizontal2 size={15} />} title="For a device mounted backwards. It keeps its place and its cables." onClick={() => turnAround(sel)}>Turn around</Button>
                   )}

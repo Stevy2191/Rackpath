@@ -37,7 +37,7 @@ pub async fn update_settings(
     JsonBody(body): JsonBody<Settings>,
 ) -> AppResult<Json<Value>> {
     require_account_admin(&current)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let before = account_requires_2fa(&mut tx).await?;
     if let Some(require) = body.require_2fa {
         if require && !current.user.totp_enabled {
@@ -94,7 +94,7 @@ pub async fn transfer_ownership(
     if body.user_id == current.user.id {
         return Err(AppError::bad("You already own this account"));
     }
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let target = load_user(&mut tx, body.user_id)
         .await?
         .filter(|u| u.disabled_at.is_none())

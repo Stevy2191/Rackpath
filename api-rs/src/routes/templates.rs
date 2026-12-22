@@ -923,7 +923,7 @@ fn builtins() -> Vec<(&'static str, Value)> {
 
 /// Inserts any built-in template that isn't there yet.
 pub async fn seed_builtins(pool: &sqlx::SqlitePool) -> AppResult<()> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     for (key, def) in builtins() {
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT id FROM device_templates WHERE builtin_key = ?")
@@ -1309,7 +1309,7 @@ pub async fn create(
     JsonBody(body): JsonBody<TemplateIn>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Write, &Chain::project(project_id))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let p = prepare(&mut tx, Some(project_id), body).await?;
     let id = store(&mut tx, None, Some(project_id), None, &p).await?;
     let row = load_row(&mut tx, id).await?;
@@ -1370,7 +1370,7 @@ pub async fn update(
     Query(q): Query<SaveQuery>,
     JsonBody(body): JsonBody<SaveBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let (row, old) = load_prepared(&mut tx, id).await?;
     let project_id = can_edit(&current, &row)?;
     let new = prepare(&mut tx, Some(project_id), body.template).await?;
@@ -1449,7 +1449,7 @@ pub async fn duplicate(
     JsonBody(body): JsonBody<DuplicateBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Write, &Chain::project(body.project_id))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row = load_row(&mut tx, id).await?;
     can_read(&current, &row)?;
     let mut input = load_input(&mut tx, &row).await?;
@@ -1498,7 +1498,7 @@ pub async fn remove(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let row = load_row(&mut tx, id).await?;
     let project_id = can_edit(&current, &row)?;
     let count = device_count(&mut tx, id).await?;

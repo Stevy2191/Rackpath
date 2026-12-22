@@ -342,12 +342,14 @@ pub struct SaveQuery {
     dry_run: bool,
 }
 
-/// `name`, or the first of "name (device)", "name (device) 2"… that's free.
+/// The first of `name` (unless it's for `one` device of several),
+/// "name (device)", "name (device) 2"… that's free.
 async fn free_name(
     conn: &mut SqliteConnection,
     project_id: i64,
     name: &str,
     device: &str,
+    one: bool,
 ) -> AppResult<String> {
     let taken: Vec<String> =
         sqlx::query_scalar("SELECT name FROM device_templates WHERE project_id = ?")
@@ -362,6 +364,7 @@ async fn free_name(
     let device: String = device.chars().take(40).collect();
     let options = [String::new(), format!(" ({device})")]
         .into_iter()
+        .skip(usize::from(one))
         .chain((2..).map(|n| format!(" ({device}) {n}")));
     for end in options {
         let n = with(&end);
@@ -380,7 +383,7 @@ pub async fn update(
     Query(q): Query<SaveQuery>,
     JsonBody(body): JsonBody<SaveBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Read, &placed.chain)?;
     let project_id = placed.project_id;
@@ -408,7 +411,14 @@ pub async fn update(
         .filter(|r| r.project_id.is_some() && devices.len() == same.len());
     if in_place.is_none() {
         let device = l.head.name.as_deref().unwrap_or(&l.head.code);
-        input.name = free_name(&mut tx, project_id, &input.name, device).await?;
+        input.name = free_name(
+            &mut tx,
+            project_id,
+            &input.name,
+            device,
+            devices.len() < same.len(),
+        )
+        .await?;
     }
     let new = prepare(&mut tx, Some(project_id), input).await?;
     let template_id = store(

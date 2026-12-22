@@ -31,7 +31,7 @@ use crate::util::{now_ts, random_password};
 /// temporary password (which must be changed at first sign-in), or None if
 /// users already exist.
 pub async fn ensure_owner(pool: &SqlitePool) -> Result<Option<String>, error::AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&mut *tx)
         .await?;
@@ -74,7 +74,7 @@ pub async fn prepare(pool: &SqlitePool) -> Result<(), error::AppError> {
 
 /// Sets a new temporary password for `username` and signs out its sessions.
 pub async fn reset_password(pool: &SqlitePool, username: &str) -> Result<String, error::AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::begin(pool).await?;
     let id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?")
         .bind(username)
         .fetch_optional(&mut *tx)

@@ -48,6 +48,8 @@ const password = await new Promise((resolve, reject) => {
   };
   server.stdout.on('data', onData);
   server.stderr.on('data', onData);
+  // Server errors belong next to the test that met them.
+  server.stdout.on('data', (d) => /ERROR/.test(d) && console.log(`  [server] ${d.toString().trim()}`));
   setTimeout(() => reject(new Error(`no password in output:\n${out}`)), 15000);
 });
 
@@ -60,7 +62,7 @@ let expectedFailures = 0;
 const allow = (pattern) => allowed.push(pattern);
 export const ctx = { base, password, shots, allow };
 
-const mods = process.env.E2E_ONLY ? process.env.E2E_ONLY.split(',') : ['auth', 'places', 'cabling', 'ipam', 'library', 'admin', 'sources', 'moves', 'exports', 'workflow'];
+const mods = process.env.E2E_ONLY ? process.env.E2E_ONLY.split(',') : ['auth', 'places', 'cabling', 'layout', 'ipam', 'library', 'admin', 'sources', 'moves', 'exports', 'workflow'];
 for (const m of mods) (await import(`./${m}.mjs`)).default(test, ctx);
 
 const browser = await chromium.launch();

@@ -788,7 +788,7 @@ pub async fn create(
     Path(project_id): Path<i64>,
     JsonBody(body): JsonBody<DeviceFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = create_in(&mut tx, &ctx, &current, project_id, body).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(v)))
@@ -989,7 +989,7 @@ pub async fn update(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<DeviceFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let v = update_in(&mut tx, &ctx, &current, id, body).await?;
     tx.commit().await?;
     Ok(Json(v))
@@ -1250,7 +1250,7 @@ pub async fn remove(
     body: axum::body::Bytes,
 ) -> AppResult<StatusCode> {
     let body: DeleteDevice = optional_body(&body)?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let (count, moved) =
@@ -1292,7 +1292,7 @@ pub async fn mark_checked(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let was: Option<String> = sqlx::query_scalar("SELECT new_since FROM devices WHERE id = ?")
@@ -1329,7 +1329,7 @@ pub async fn dismiss_found(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
     require(&current, Action::Write, &placed.chain)?;
     let found_by: Option<String> = sqlx::query_scalar("SELECT found_by FROM devices WHERE id = ?")

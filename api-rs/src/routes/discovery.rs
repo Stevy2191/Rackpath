@@ -133,7 +133,7 @@ pub async fn update_prefix_discovery(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<ScanSettings>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let p = load_prefix_target(&mut tx, id).await?;
     require(&current, Action::Manage, &Chain::project(p.project_id))?;
     let (old_interval,): (Option<i64>,) =
@@ -354,7 +354,7 @@ pub async fn document_host(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<DocumentFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let h = load_host(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(h.project_id))?;
     let dns = body
@@ -413,7 +413,7 @@ pub async fn ignore_host(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<IgnoreBody>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let h = load_host(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(h.project_id))?;
     let new_state = if body.ignored { "ignored" } else { "new" };
@@ -443,7 +443,7 @@ pub async fn delete_host(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let h = load_host(&mut tx, id).await?;
     require(&current, Action::Write, &Chain::project(h.project_id))?;
     sqlx::query("DELETE FROM discovered_hosts WHERE id = ?")
@@ -751,7 +751,7 @@ pub async fn create_source(
     JsonBody(body): JsonBody<SourceFields>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     require(&current, Action::Manage, &Chain::project(project_id))?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)
@@ -808,7 +808,7 @@ pub async fn update_source(
     Path(id): Path<i64>,
     JsonBody(body): JsonBody<SourceFields>,
 ) -> AppResult<Json<Value>> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let old = load_snmp_source(&mut tx, id).await?;
     require(&current, Action::Manage, &Chain::project(old.project_id))?;
     let changed_secrets: Vec<&str> = [
@@ -891,7 +891,7 @@ pub async fn delete_source(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
-    let mut tx = state.pool.begin().await?;
+    let mut tx = crate::db::begin(&state.pool).await?;
     let s = load_snmp_source(&mut tx, id).await?;
     require(&current, Action::Manage, &Chain::project(s.project_id))?;
     sqlx::query("DELETE FROM snmp_sources WHERE id = ?")
