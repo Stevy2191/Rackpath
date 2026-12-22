@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, SqliteConnection};
 
 use super::ports::{port_rows, push_ids, PortRow};
@@ -233,28 +234,29 @@ async fn current_layout(conn: &mut SqliteConnection, id: i64) -> AppResult<Curre
         model
     };
     let changed = ports.iter().map(|p| p.updated_at.as_str()).max();
+    let template = TemplateIn {
+        name,
+        device_type: head.device_type.clone(),
+        manufacturer: head.manufacturer.clone(),
+        model: head.model.clone(),
+        u_height: head.u_half.map(|h| h as f64 / 2.0),
+        depth: head.depth.clone(),
+        power: load_device_power(conn, id).await?,
+        port_groups: s
+            .groups
+            .iter()
+            .zip(&s.kinds)
+            .map(|(g, &k)| group_like(g, known[k]))
+            .collect(),
+        port_overrides: s
+            .overrides
+            .into_iter()
+            .map(|(port_index, code)| OverrideIn { port_index, code })
+            .collect(),
+        ..Default::default()
+    };
     Ok(Current {
-        template: TemplateIn {
-            name,
-            device_type: head.device_type.clone(),
-            manufacturer: head.manufacturer.clone(),
-            model: head.model.clone(),
-            u_height: head.u_half.map(|h| h as f64 / 2.0),
-            depth: head.depth.clone(),
-            power: load_device_power(conn, id).await?,
-            port_groups: s
-                .groups
-                .iter()
-                .zip(&s.kinds)
-                .map(|(g, &k)| group_like(g, known[k]))
-                .collect(),
-            port_overrides: s
-                .overrides
-                .into_iter()
-                .map(|(port_index, code)| OverrideIn { port_index, code })
-                .collect(),
-            ..Default::default()
-        },
+        template,
         ports: list(&made),
         left_out,
         version: format!("0.{}.{}", ports.len(), changed.unwrap_or_default()),
@@ -299,12 +301,23 @@ pub async fn get_one(
         // They may not be allowed to see the others.
         same.retain(|m| m.0 == id);
     }
+    // Names of ports outside the layout on any of these devices, so that new
+    // blocks don't reuse them.
+    let mut q = QueryBuilder::new(
+        "SELECT DISTINCT code FROM ports WHERE from_template = 0 AND device_id IN (",
+    );
+    push_ids(&mut q, &same.iter().map(|m| m.0).collect::<Vec<_>>());
+    q.push(" ORDER BY code");
+    let reserved: Vec<String> = match l.row {
+        Some(_) => q.build_query_scalar().fetch_all(&mut *conn).await?,
+        None => l.left_out.clone(),
+    };
     let source = match &l.row {
         None => "none",
         Some(r) if r.project_id.is_none() => "builtin",
         Some(_) => "template",
     };
-    let grid = grid_for(l.old.as_ref().map_or(l.head.u_half, |p| p.u_half));
+    let grid = grid_for(l.row.as_ref().map_or(l.head.u_half, |r| r.u_height_half));
     Ok(Json(json!({
         "template": l.template,
         "grid": { "rows": grid.rows, "cols": grid.cols },
@@ -313,6 +326,7 @@ pub async fn get_one(
         "version": l.version,
         "mates": same.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
         "left_out": l.left_out,
+        "reserved": reserved,
         "can_edit": can_edit,
     })))
 }
@@ -331,9 +345,10 @@ pub struct SaveBody {
     template: TemplateIn,
     scope: Scope,
     version: String,
-    /// Go ahead although ports or cables are removed.
+    /// Go ahead although ports or cables are removed: `confirm` from the
+    /// answer that listed them.
     #[serde(default)]
-    confirm: bool,
+    confirm: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -375,6 +390,100 @@ async fn free_name(
     Err(AppError::internal("no free template name"))
 }
 
+/// What a save is about to do.
+struct Plan {
+    project_id: i64,
+    l: Current,
+    /// How many devices share the layout.
+    same: usize,
+    devices: Vec<i64>,
+    old: Prepared,
+    new: Prepared,
+}
+
+impl Plan {
+    /// The template to change; None when a new one is made.
+    fn in_place(&self) -> Option<&TemplateRow> {
+        self.l
+            .row
+            .as_ref()
+            .filter(|r| r.project_id.is_some() && self.devices.len() == self.same)
+    }
+
+    /// Every port stays, and stays what it is: no cable can be affected.
+    fn removes_nothing(&self) -> bool {
+        let new: HashMap<&str, usize> = self
+            .new
+            .ports
+            .iter()
+            .map(|g| (g.code.as_str(), g.group))
+            .collect();
+        self.old.ports.iter().all(|g| {
+            let o = &self.old.values[g.group];
+            new.get(g.code.as_str()).is_some_and(|&n| {
+                let v = &self.new.values[n];
+                o.connector == v.connector
+                    && o.medium == v.medium
+                    && o.transceiver.map(|t| t.name) == v.transceiver.map(|t| t.name)
+                    && o.role == v.role
+            })
+        })
+    }
+}
+
+/// Checks the person's rights and the request, and works out the new layout.
+async fn plan(
+    conn: &mut SqliteConnection,
+    current: &CurrentUser,
+    id: i64,
+    body: &SaveBody,
+) -> AppResult<Plan> {
+    let placed = hierarchy::get(conn, ScopeType::Device, id).await?;
+    require(current, Action::Read, &placed.chain)?;
+    let project_id = placed.project_id;
+    require(current, Action::Write, &Chain::project(project_id))?;
+    let mut l = current_layout(conn, id).await?;
+    if l.version != body.version {
+        return Err(AppError::Conflict(
+            "Someone else changed this layout. Reload to see it.".into(),
+        ));
+    }
+    // Only the layout comes from the request.
+    let mut input = l.template.clone();
+    input.port_groups = body.template.port_groups.clone();
+    input.port_overrides = body.template.port_overrides.clone();
+    input.elements = body.template.elements.clone();
+    let same = mates(conn, project_id, id, l.head.template_id).await?;
+    let devices: Vec<i64> = match body.scope {
+        Scope::Model => same.iter().map(|m| m.0).collect(),
+        Scope::Device => vec![id],
+    };
+    let one = devices.len() < same.len();
+    if one || l.row.as_ref().is_none_or(|r| r.project_id.is_none()) {
+        let device = l.head.name.as_deref().unwrap_or(&l.head.code);
+        input.name = free_name(conn, project_id, &input.name, device, one).await?;
+    }
+    let old = match l.old.take() {
+        Some(old) => old,
+        None => prepare(conn, Some(project_id), l.template.clone()).await?,
+    };
+    let new = prepare(conn, Some(project_id), input).await?;
+    Ok(Plan {
+        project_id,
+        l,
+        same: same.len(),
+        devices,
+        old,
+        new,
+    })
+}
+
+/// Stands for the exact ports and cables a save removes.
+fn removal_list(impacts: &[(i64, DeviceImpact)]) -> String {
+    let all: Vec<_> = impacts.iter().map(|(d, i)| (d, i.removals())).collect();
+    hex::encode(Sha256::digest(serde_json::to_vec(&all).unwrap_or_default()))
+}
+
 pub async fn update(
     State(state): State<AppState>,
     Extension(ctx): Extension<RequestCtx>,
@@ -383,52 +492,33 @@ pub async fn update(
     Query(q): Query<SaveQuery>,
     JsonBody(body): JsonBody<SaveBody>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
+    // Most changes only move things: say so without waiting for the lock
+    // that saving takes, or making others wait.
+    if q.dry_run {
+        let mut conn = state.pool.acquire().await?;
+        let plan = plan(&mut conn, &current, id, &body).await?;
+        if plan.removes_nothing() {
+            return Ok((
+                StatusCode::OK,
+                Json(
+                    json!({ "dry_run": true, "needs_confirmation": false, "devices": [], "template_id": plan.in_place().map(|r| r.id) }),
+                ),
+            ));
+        }
+    }
     let mut tx = crate::db::begin(&state.pool).await?;
-    let placed = hierarchy::get(&mut tx, ScopeType::Device, id).await?;
-    require(&current, Action::Read, &placed.chain)?;
-    let project_id = placed.project_id;
-    require(&current, Action::Write, &Chain::project(project_id))?;
-    let l = current_layout(&mut tx, id).await?;
-    if l.version != body.version {
-        return Err(AppError::Conflict(
-            "Someone else changed this layout. Reload to see it.".into(),
-        ));
-    }
-
-    // Only the layout comes from the request.
-    let mut input = l.template.clone();
-    input.port_groups = body.template.port_groups;
-    input.port_overrides = body.template.port_overrides;
-    input.elements = body.template.elements;
-    let same = mates(&mut tx, project_id, id, l.head.template_id).await?;
-    let devices: Vec<i64> = match body.scope {
-        Scope::Model => same.iter().map(|m| m.0).collect(),
-        Scope::Device => vec![id],
-    };
-    let in_place = l
-        .row
-        .as_ref()
-        .filter(|r| r.project_id.is_some() && devices.len() == same.len());
-    if in_place.is_none() {
-        let device = l.head.name.as_deref().unwrap_or(&l.head.code);
-        input.name = free_name(
-            &mut tx,
-            project_id,
-            &input.name,
-            device,
-            devices.len() < same.len(),
-        )
-        .await?;
-    }
-    let new = prepare(&mut tx, Some(project_id), input).await?;
-    let template_id = store(
-        &mut tx,
-        in_place.map(|r| r.id),
-        Some(project_id),
-        None,
-        &new,
-    )
-    .await?;
+    let plan = plan(&mut tx, &current, id, &body).await?;
+    let in_place = plan.in_place();
+    let Plan {
+        project_id,
+        l,
+        devices,
+        old,
+        new,
+        ..
+    } = &plan;
+    let project_id = *project_id;
+    let template_id = store(&mut tx, in_place.map(|r| r.id), Some(project_id), None, new).await?;
     let new_row = load_row(&mut tx, template_id).await?;
 
     // Without a template before, the ports shown in the layout are its ports.
@@ -446,7 +536,7 @@ pub async fn update(
         u.build().execute(&mut *tx).await?;
     }
     let mut impacts = Vec::new();
-    for &d in &devices {
+    for &d in devices {
         if in_place.is_none() {
             sqlx::query("UPDATE devices SET template_id = ?, updated_at = ? WHERE id = ?")
                 .bind(template_id)
@@ -467,11 +557,7 @@ pub async fn update(
             u.push(")");
             u.build().execute(&mut *tx).await?;
         }
-        let old = l.old.as_ref().unwrap_or(&new);
-        impacts.push((
-            d,
-            sync_device(&mut tx, d, old, &new, new_row.version).await?,
-        ));
+        impacts.push((d, sync_device(&mut tx, d, old, new, new_row.version).await?));
     }
     let destructive = impacts.iter().any(|(_, i)| i.destructive());
     let changed: Vec<&DeviceImpact> = impacts.iter().map(|(_, i)| i).filter(|i| i.any()).collect();
@@ -480,23 +566,25 @@ pub async fn update(
         "needs_confirmation": destructive,
         "devices": changed,
         "template_id": template_id,
+        // Sent back to go ahead with exactly this.
+        "confirm": destructive.then(|| removal_list(&impacts)),
     });
     if q.dry_run {
         tx.rollback().await?;
         report["template_id"] = json!(in_place.map(|r| r.id));
         return Ok((StatusCode::OK, Json(report)));
     }
-    if destructive && !body.confirm {
+    if destructive && report["confirm"].as_str() != body.confirm.as_deref() {
         tx.rollback().await?;
         report["template_id"] = json!(in_place.map(|r| r.id));
         report["error"] = json!("This removes ports or cables. Check the list first.");
         return Ok((StatusCode::CONFLICT, Json(report)));
     }
 
-    let (action, changes) = match (&in_place, &l.row) {
+    let (action, changes) = match (in_place, &l.row) {
         (Some(r), _) => (
             "update",
-            json!({ "version": [r.version, new_row.version], "ports": [l.old.as_ref().map(|o| o.ports.len()), new.ports.len()],
+            json!({ "version": [r.version, new_row.version], "ports": [old.ports.len(), new.ports.len()],
                     "devices": report["devices"] }),
         ),
         (None, Some(r)) => (

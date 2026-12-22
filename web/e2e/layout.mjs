@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { join } from 'node:path';
 
-export default function (test, { base, shots }) {
+export default function (test, { base, shots, allow: ctxAllow }) {
   const snap = async (page, name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`), fullPage: true }));
   const s = {};
   const call = async (page, method, path, data) => {
@@ -79,9 +79,10 @@ export default function (test, { base, shots }) {
     const was = await at();
     await block(page, 'front', 'PSU1').focus();
     await page.keyboard.press('ArrowLeft');
-    assert.ok((await at()) < was);
+    assert.ok(was - (await at()) > 5);
     await page.getByRole('button', { name: 'Undo' }).click();
-    assert.equal(await at(), was);
+    // Undo also deselects it, which makes its outline a little thinner.
+    assert.ok(Math.abs((await at()) - was) < 1);
     await save(page).focus();
     await page.keyboard.press('Enter');
     await saved(page);
@@ -158,6 +159,34 @@ export default function (test, { base, shots }) {
     await page.getByRole('button', { name: 'Undo' }).click();
     await block(page, 'front', '24').waitFor({ state: 'detached' });
     assert.equal(await save(page).isDisabled(), true);
+  });
+
+  test('port layout: a failed check doesn’t block saving, and fields and Undo stay true', async (page) => {
+    await editor(page, s.plain);
+    const count = page.getByLabel('How many ports');
+    await block(page, 'front', '3').click();
+    for (const v of ['0', '2.5']) {
+      await count.fill(v);
+      await count.press('Enter');
+      assert.equal(await count.inputValue(), '8');
+    }
+    await page.getByRole('button', { name: 'Remove this block' }).click();
+    await block(page, 'rear', 'PSU1').click();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await block(page, 'front', '3').waitFor();
+    assert.equal(await page.locator('.layout-block.selected').count(), 0);
+    // The server can't be reached for the check after this change.
+    const dry = `**/api/devices/${s.plain.id}/layout?dry_run=true`;
+    await page.route(dry, (r) => r.fulfill({ status: 503, json: { error: 'busy' } }));
+    ctxAllow(/dry_run/);
+    await block(page, 'front', '3').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForResponse(/dry_run/);
+    await page.waitForTimeout(100);
+    assert.equal(await save(page).isDisabled(), false);
+    await page.unroute(dry);
+    await save(page).click();
+    await saved(page);
   });
 
   test('port layout: at phone width, light and dark', async (page) => {

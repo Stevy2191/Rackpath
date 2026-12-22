@@ -117,15 +117,16 @@ const NEW: Record<NewKind, { count: number; lines: number; group: Partial<PortGr
   power: { count: 1, lines: 1, group: { prefix: 'PSU', connector: 'C14', role: 'active' } },
 };
 
-/** Adds a block where there's room; null when both sides are full. */
-export function add(d: Draft, kind: NewKind, grid: Grid): Draft | null {
+/** Adds a block where there's room; null when both sides are full. Its
+ * numbers come after those in use, also by ports outside the layout. */
+export function add(d: Draft, kind: NewKind, grid: Grid, reserved: string[] = []): Draft | null {
   const { count, lines, group } = NEW[kind];
   const { rows, cols } = size(count, lines, grid);
   const power = d.blocks.find((b) => isPowerGroup(b.group));
   const first: Side = kind === 'power' ? (power?.group.face ?? 'rear') : 'front';
-  const used = generate(d.blocks)
-    .filter((p) => p.code.startsWith(group.prefix) && /^\d+$/.test(p.code.slice(group.prefix.length)))
-    .map((p) => Number(p.code.slice(group.prefix.length)));
+  const used = [...generate(d.blocks).map((p) => p.code), ...reserved]
+    .filter((code) => code.startsWith(group.prefix) && /^\d+$/.test(code.slice(group.prefix.length)))
+    .map((code) => Number(code.slice(group.prefix.length)));
   const start = Math.max(0, ...used) + 1;
   // One empty column between blocks if that fits, else side by side.
   for (const face of [first, first === 'front' ? 'rear' : 'front'] as Side[]) {

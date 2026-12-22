@@ -37,7 +37,8 @@ duplicate names are refused, and shown in red before you save.
 Saving a template updates **every device made from it**. Before it saves,
 Rackpath shows exactly what will happen to each device:
 
-- ports that stay keep their cables, VLANs and addresses;
+- ports that stay keep their cables, VLANs and addresses, and any settings
+  you changed on the port itself;
 - ports that disappear are deleted, with their cables;
 - a device that no longer fits its rack leaves it (it stays at its site).
 
@@ -63,6 +64,10 @@ list, never the device itself.
 If several devices share the layout, choose **All devices like this** or
 **Just this one**. If saving would remove ports or cables, you see the list
 first and have to confirm it.
+
+Settings you changed on a single port (its connector, side or role, for
+example) stay as they are when you change its block. A port you added by hand
+stays too; if a block gives it a place, it joins the layout as it is.
 
 Built-in templates never change: saving makes your project its own copy, which
 you'll find under Templates. A device without a template gets one from the

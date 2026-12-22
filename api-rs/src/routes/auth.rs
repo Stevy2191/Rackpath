@@ -56,14 +56,13 @@ pub async fn login(
         });
     }
 
-    let mut tx = crate::db::begin(&state.pool).await?;
     let user = sqlx::query_as::<_, UserRow>(concat!(
         "SELECT ",
         crate::user_columns!(),
         " FROM users WHERE username = ?"
     ))
     .bind(&username)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&state.pool)
     .await?;
 
     let verified = match &user {
@@ -76,8 +75,27 @@ pub async fn login(
             }
         }
     };
+    // Checking a password is slow, so it's done before the transaction, which
+    // would hold up everyone's saves. The account must still be as it was.
+    let rehash = match verified.ok && verified.needs_rehash {
+        true => Some(crate::passwords::hash(&body.password).await?),
+        false => None,
+    };
+    let mut tx = crate::db::begin(&state.pool).await?;
+    let same: Option<bool> = match &user {
+        Some(u) => {
+            sqlx::query_scalar(
+                "SELECT password_hash = ? AND disabled_at IS NULL FROM users WHERE id = ?",
+            )
+            .bind(&u.password_hash)
+            .bind(u.id)
+            .fetch_optional(&mut *tx)
+            .await?
+        }
+        None => None,
+    };
     let user = match user {
-        Some(u) if verified.ok && u.disabled_at.is_none() => u,
+        Some(u) if verified.ok && same == Some(true) => u,
         other => {
             state.limiter.record_failure(&[&user_key, &ip_key]);
             let actor = other.as_ref().map(|u| (u.id, u.username.as_str()));
@@ -95,9 +113,9 @@ pub async fn login(
     };
     state.limiter.clear(&user_key);
 
-    if verified.needs_rehash {
+    if let Some(hash) = rehash {
         sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
-            .bind(crate::passwords::hash(&body.password).await?)
+            .bind(hash)
             .bind(user.id)
             .execute(&mut *tx)
             .await?;

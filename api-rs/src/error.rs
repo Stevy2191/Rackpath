@@ -22,6 +22,8 @@ pub enum AppError {
     Conflict(String),
     #[error("Too many attempts. Try again later.")]
     TooManyRequests { retry_after_secs: u64 },
+    #[error("Rackpath is busy saving something else. Try again in a moment.")]
+    Busy,
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -48,6 +50,7 @@ impl AppError {
             AppError::NotFound => (StatusCode::NOT_FOUND, "not_found"),
             AppError::Conflict(_) => (StatusCode::CONFLICT, "conflict"),
             AppError::TooManyRequests { .. } => (StatusCode::TOO_MANY_REQUESTS, "rate_limited"),
+            AppError::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy"),
             AppError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "internal"),
         }
     }
@@ -56,6 +59,10 @@ impl AppError {
 impl From<sqlx::Error> for AppError {
     fn from(err: sqlx::Error) -> Self {
         if let sqlx::Error::Database(db) = &err {
+            // SQLITE_BUSY: another save held the write lock too long.
+            if db.code().is_some_and(|c| c == "5") {
+                return AppError::Busy;
+            }
             if db.is_unique_violation() {
                 return AppError::Conflict("That value is already in use".into());
             }

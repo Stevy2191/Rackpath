@@ -137,7 +137,7 @@ async fn put(
 }
 
 fn save(l: &Value, scope: &str) -> Value {
-    json!({ "template": l["template"], "scope": scope, "version": l["version"], "confirm": false })
+    json!({ "template": l["template"], "scope": scope, "version": l["version"] })
 }
 
 async fn template_of(app: &TestApp, c: &Client, device: i64) -> (Value, Value) {
@@ -324,7 +324,20 @@ async fn removing_a_cabled_port_needs_confirmation() {
     );
     assert_eq!(ports(&app, &c, a.id).await, a.ports);
     assert_eq!(template_of(&app, &c, a.id).await.0, json!(t));
-    body["confirm"] = json!(true);
+    // What was confirmed must be what's removed: a cable plugged in since isn't.
+    body["confirm"] = v["confirm"].clone();
+    let late = cable(&app, &c, a.port("24"), b.port("3")).await;
+    let (st, v) = put(&app, &c, a.id, "", body.clone()).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{v}");
+    assert_eq!(
+        v["devices"][0]["cables_removed"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        app.get(&c, &format!("/api/connections/{late}")).await.0,
+        StatusCode::OK
+    );
+    body["confirm"] = v["confirm"].clone();
     let (st, v) = put(&app, &c, a.id, "", body).await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(ports(&app, &c, a.id).await.len(), a.ports.len() - 4);
@@ -345,15 +358,29 @@ async fn a_port_added_by_hand_joins_the_layout_with_its_cable() {
         &app,
         &c,
         &format!("/api/devices/{}/ports", a.id),
-        json!({ "code": "25" }),
+        json!({ "code": "25", "connector": "SFP+", "transceiver": "10GBASE-T" }),
     )
     .await);
     let cid = cable(&app, &c, extra, b.port("1")).await;
+    post_ok(
+        &app,
+        &c,
+        &format!("/api/devices/{}/ports", b.id),
+        json!({ "code": "26" }),
+    )
+    .await;
     let mut l = layout(&app, &c, a.id).await;
     assert_eq!(l["left_out"], json!(["25"]));
+    // New blocks start after the names in use on every device like it.
+    assert_eq!(l["reserved"], json!(["25", "26"]));
     l["template"]["port_groups"][0]["cols"] = json!(13);
     let (st, v) = put(&app, &c, a.id, "", save(&l, "model")).await;
     assert_eq!(st, StatusCode::OK, "{v}");
+    let (_, p) = app.get(&c, &format!("/api/ports/{extra}")).await;
+    assert_eq!(
+        (&p["connector"], &p["transceiver"]),
+        (&json!("SFP+"), &json!("10GBASE-T"))
+    );
     assert!(ports(&app, &c, a.id).await.contains(&(extra, "25".into())));
     assert_eq!(
         app.get(&c, &format!("/api/connections/{cid}")).await.0,
@@ -471,4 +498,101 @@ async fn saves_at_the_same_moment_all_work() {
     for w in work {
         w.await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn ports_changed_one_by_one_keep_their_settings() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let t = builtin(&app, &c, s.project, "patch-panel-24").await;
+    let a = device(
+        &app,
+        &c,
+        &s,
+        10,
+        json!({ "device_type": "patch_panel", "template_id": t }),
+    )
+    .await;
+    let own = json!({ "connector": "LC", "medium": "fiber", "fiber_mode": "duplex", "face": "rear", "requires_permanent": false });
+    let path = format!("/api/ports/{}", a.port("1"));
+    let (st, v) = app.patch(&c, &path, own.clone()).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let check = |v: &Value| {
+        for (k, x) in own.as_object().unwrap() {
+            assert_eq!(&v[k], x, "{k}");
+        }
+    };
+    // Moving the block touches nothing.
+    let mut l = layout(&app, &c, a.id).await;
+    l["template"]["port_groups"][0]["grid_col"] = json!(3);
+    let (st, v) = put(&app, &c, a.id, "", save(&l, "model")).await;
+    assert_eq!(
+        (st, &v["needs_confirmation"]),
+        (StatusCode::OK, &json!(false))
+    );
+    check(&app.get(&c, &path).await.1);
+    // Changing the block's connector changes the ports that had the block's.
+    let mut l = layout(&app, &c, a.id).await;
+    l["template"]["port_groups"][0]["connector"] = json!("SC");
+    l["template"]["port_groups"][0]["medium"] = json!(null);
+    let (st, v) = put(&app, &c, a.id, "", save(&l, "model")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    check(&app.get(&c, &path).await.1);
+    let two = format!("/api/ports/{}", a.port("2"));
+    let (_, v) = app.get(&c, &two).await;
+    assert_eq!(
+        (&v["connector"], &v["medium"]),
+        (&json!("SC"), &json!("fiber"))
+    );
+}
+
+#[tokio::test]
+async fn a_first_layout_applies_what_was_changed_in_it() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let a = device(&app, &c, &s, 10, json!({})).await;
+    let add = format!("/api/devices/{}/ports/bulk", a.id);
+    post_ok(&app, &c, &add, json!({ "count": 4 })).await;
+    let mut l = layout(&app, &c, a.id).await;
+    l["template"]["port_groups"][0]["face"] = json!("rear");
+    let (st, v) = put(&app, &c, a.id, "", save(&l, "device")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (_, v) = app.get(&c, &format!("/api/devices/{}/ports", a.id)).await;
+    assert!(v["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["face"] == "rear"));
+}
+
+#[tokio::test]
+async fn checking_a_harmless_change_waits_for_nobody() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let t = builtin(&app, &c, s.project, "switch-24").await;
+    let a = device(&app, &c, &s, 10, json!({ "template_id": t })).await;
+    let mut l = layout(&app, &c, a.id).await;
+    l["template"]["port_groups"][2]["face"] = json!("front");
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", app.db_path().display()))
+        .await
+        .unwrap();
+    let busy = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let started = std::time::Instant::now();
+    let (st, v) = put(&app, &c, a.id, "?dry_run=true", save(&l, "model")).await;
+    assert_eq!(
+        (st, &v["needs_confirmation"]),
+        (StatusCode::OK, &json!(false))
+    );
+    assert!(started.elapsed().as_secs() < 2);
+    // A save has to wait; if it's too long, it says so.
+    let (st, v) = put(&app, &c, a.id, "", save(&l, "model")).await;
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        v["error"],
+        "Rackpath is busy saving something else. Try again in a moment."
+    );
+    drop(busy);
 }

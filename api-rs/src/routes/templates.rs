@@ -7,7 +7,8 @@
 //! * **Saving** replaces the whole template (`PUT`). Devices made from it
 //!   are brought in line in the same transaction:
 //!   - ports are matched by code; ports that still exist keep their cables,
-//!     VLANs and addresses, and only their template attributes change;
+//!     VLANs and addresses, and only their template attributes change (not
+//!     those changed on the port itself);
 //!   - ports that disappear are deleted (their cables with them);
 //!   - a cable that no longer fits a changed port is removed;
 //!   - a device that no longer fits its rack moves to Unplaced.
@@ -37,7 +38,7 @@ use crate::auth::CurrentUser;
 use crate::cabling;
 use crate::domain::cabling::{Role, Side};
 use crate::domain::device_types::validate_key;
-use crate::domain::media::{self, CableType, Connector, PortMedia};
+use crate::domain::media::{self, CableType, Connector};
 use crate::domain::permissions::{Action, Chain};
 use crate::domain::rack::{check_fit, height_to_half, Face as RackFace, Mount, Slot};
 use crate::domain::templates::{self as tpl, grid_for, Face, Generated, Group, Numbering};
@@ -980,6 +981,10 @@ impl DeviceImpact {
     pub(crate) fn destructive(&self) -> bool {
         !self.ports_removed.is_empty() || !self.cables_removed.is_empty() || self.unplaced
     }
+    /// What goes: ports, cables, and the device's place.
+    pub(crate) fn removals(&self) -> (&[String], &[String], bool) {
+        (&self.ports_removed, &self.cables_removed, self.unplaced)
+    }
     pub(crate) fn any(&self) -> bool {
         self.destructive() || !self.ports_added.is_empty() || !self.ports_changed.is_empty()
     }
@@ -1026,6 +1031,11 @@ pub(crate) async fn sync_device(
     let d = tpl::diff(&existing, &new.ports);
     let by_code: HashMap<&str, &Generated> =
         new.ports.iter().map(|g| (g.code.as_str(), g)).collect();
+    let old_values: HashMap<&str, &PortValues> = old
+        .ports
+        .iter()
+        .map(|g| (g.code.as_str(), &old.values[g.group]))
+        .collect();
 
     for (id, code) in &d.removed {
         let conns: Vec<i64> =
@@ -1052,43 +1062,74 @@ pub(crate) async fn sync_device(
         let Some(port) = rows.remove(id) else {
             continue;
         };
+        // Each attribute follows the template unless this port's was changed
+        // on its own. A port that wasn't in the old template (added by hand,
+        // now part of the layout) keeps what it is and only takes its side.
+        let was = old_values.get(code.as_str());
+        let connector = port.connector.as_deref().and_then(Connector::parse);
         // A cage port keeps the optic it holds while the cage stays the same.
-        let same_connector = port.connector.as_deref() == v.connector.map(Connector::name);
-        let (transceiver, medium, fiber_mode) =
-            if same_connector && matches!(v.connector, Some(Connector::Cage(_))) {
-                (
-                    port.transceiver.clone(),
-                    port.medium.clone(),
-                    port.fiber_mode.clone(),
-                )
-            } else {
-                (
-                    v.transceiver.map(|t| t.name.to_string()),
-                    v.medium.as_str().to_string(),
-                    v.fiber_mode.clone(),
-                )
-            };
-        let changed = port.face != v.face
-            || port.role != v.role.as_str()
-            || port.requires_permanent != v.requires_permanent
-            || port.medium != medium
-            || port.connector.as_deref() != v.connector.map(Connector::name)
-            || port.transceiver != transceiver
-            || port.fiber_mode != fiber_mode
-            || port.outlet_group != v.outlet_group
-            || port.sort_order != g.index as i64 + 1;
+        let cage = connector == v.connector && matches!(v.connector, Some(Connector::Cage(_)));
+        let new_media = !cage
+            && was.is_some_and(|o| {
+                connector == o.connector
+                    && (o.connector != v.connector
+                        || o.medium != v.medium
+                        || o.transceiver.map(|t| t.name) != v.transceiver.map(|t| t.name))
+            });
+        let mut to = port.clone();
+        if new_media {
+            to.connector = v.connector.map(|c| c.name().to_string());
+            to.medium = v.medium.as_str().to_string();
+            to.transceiver = v.transceiver.map(|t| t.name.to_string());
+            to.fiber_mode = v.fiber_mode.clone();
+        }
+        match was {
+            None => to.face = v.face.to_string(),
+            Some(o) => {
+                if port.face == o.face {
+                    to.face = v.face.to_string();
+                }
+                // Power ports are always active, whatever the port was.
+                if port.role == o.role.as_str() || (new_media && v.medium == media::Medium::Power) {
+                    to.role = v.role.as_str().to_string();
+                }
+                if port.requires_permanent == o.requires_permanent {
+                    to.requires_permanent = v.requires_permanent;
+                }
+                if port.outlet_group == o.outlet_group {
+                    to.outlet_group = v.outlet_group;
+                }
+                if !new_media
+                    && !cage
+                    && o.fiber_mode != v.fiber_mode
+                    && port.fiber_mode == o.fiber_mode
+                    && port.medium == "fiber"
+                {
+                    to.fiber_mode = v.fiber_mode.clone();
+                }
+            }
+        }
+        to.sort_order = g.index as i64 + 1;
+        let changed = to.face != port.face
+            || to.role != port.role
+            || to.requires_permanent != port.requires_permanent
+            || to.medium != port.medium
+            || to.connector != port.connector
+            || to.transceiver != port.transceiver
+            || to.fiber_mode != port.fiber_mode
+            || to.outlet_group != port.outlet_group;
         if !changed {
+            if to.sort_order != port.sort_order {
+                sqlx::query("UPDATE ports SET sort_order = ? WHERE id = ?")
+                    .bind(to.sort_order)
+                    .bind(id)
+                    .execute(&mut *conn)
+                    .await?;
+            }
             continue;
         }
         impact.ports_changed.push(code.clone());
         // Cables that no longer fit go.
-        let mine = |side: Side| PortMedia {
-            medium: media::Medium::parse(&medium).unwrap_or(media::Medium::Other),
-            connector: v.connector,
-            transceiver: transceiver.as_deref().and_then(media::Transceiver::parse),
-            speed: port.speed.and_then(|s| u32::try_from(s).ok()),
-            rear: v.role == Role::Passive && side == Side::Rear,
-        };
         for PluggedCable {
             side,
             cable_type,
@@ -1097,9 +1138,9 @@ pub(crate) async fn sync_device(
             far_side,
         } in cables_on(conn, *id).await?
         {
-            let fits = !(v.role == Role::Active && side == Side::Rear)
+            let fits = !(to.role() == Role::Active && side == Side::Rear)
                 && media::check_cable(
-                    &mine(side),
+                    &to.media(side),
                     &far.media(far_side),
                     cable_type.as_deref().and_then(CableType::parse),
                     length_m,
@@ -1127,15 +1168,15 @@ pub(crate) async fn sync_device(
             "UPDATE ports SET face = ?, role = ?, requires_permanent = ?, medium = ?, connector = ?, transceiver = ?,
              fiber_mode = ?, outlet_group = ?, sort_order = ?, updated_at = ? WHERE id = ?",
         )
-        .bind(v.face)
-        .bind(v.role.as_str())
-        .bind(v.requires_permanent)
-        .bind(&medium)
-        .bind(v.connector.map(Connector::name))
-        .bind(&transceiver)
-        .bind(&fiber_mode)
-        .bind(v.outlet_group)
-        .bind(g.index as i64 + 1)
+        .bind(&to.face)
+        .bind(&to.role)
+        .bind(to.requires_permanent)
+        .bind(&to.medium)
+        .bind(&to.connector)
+        .bind(&to.transceiver)
+        .bind(&to.fiber_mode)
+        .bind(to.outlet_group)
+        .bind(to.sort_order)
         .bind(now_ts())
         .bind(id)
         .execute(&mut *conn)

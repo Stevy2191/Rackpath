@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Link, useBlocker, useParams } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Plus, Save, Trash2, Undo2 } from 'lucide-react';
-import { api } from '../../../api';
+import { ApiError, api } from '../../../api';
 import { useProject } from '../../../layout/Shell';
 import { link } from '../../../links';
 import type { Device, ListedPort, PortGroup, Template, TemplateImpact, TemplateIn } from '../../../types.ts';
@@ -23,10 +23,14 @@ interface Layout {
   version: string;
   mates: { id: number; name: string }[];
   left_out: string[];
+  /** Names of ports outside the layout, on all of these devices. */
+  reserved: string[];
   can_edit: boolean;
 }
 interface Report {
   needs_confirmation: boolean;
+  /** Sent back to go ahead with exactly what was listed. */
+  confirm?: string | null;
   devices: TemplateImpact[];
 }
 type Scope = 'model' | 'device';
@@ -63,13 +67,14 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
   const [asking, setAsking] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
   const leaving = useRef(false);
+  const checking = useRef<Promise<unknown>>(Promise.resolve());
   const start = useMemo(() => JSON.stringify(toTemplate(open(layout.template))), [layout]);
   const template = useMemo(() => toTemplate(draft), [draft]);
   const now = JSON.stringify(template);
   const dirty = now !== start;
   const wrong = problem(draft);
   const url = `/api/devices/${device.id}/layout`;
-  const body = (confirm: boolean) => ({ template, scope, version: layout.version, confirm });
+  const body = (confirm?: string | null) => ({ template, scope, version: layout.version, confirm });
   const name = device.name ?? device.code;
   const names = new Map(mates.map((m) => [m.id, m.name]));
 
@@ -79,10 +84,14 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
     setRefused(null);
     if (!dirty || wrong || !canEdit) return;
     let live = true;
-    const t = setTimeout(() => {
-      api.put<Report>(`${url}?dry_run=true`, body(false)).then(
+    const t = setTimeout(async () => {
+      // One check at a time; those overtaken by a newer change are skipped.
+      await checking.current;
+      if (!live) return;
+      checking.current = api.put<Report>(`${url}?dry_run=true`, body()).then(
         (r) => live && setReport(r),
-        (e) => live && setRefused(message(e)),
+        // Only an answer about the layout counts: saving checks again anyway.
+        (e) => live && e instanceof ApiError && e.status < 500 && setRefused(message(e)),
       );
     }, 300);
     return () => {
@@ -99,11 +108,11 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
     return () => window.removeEventListener('beforeunload', stay);
   }, [dirty]);
 
-  const save = async (confirmed: boolean) => {
+  const save = async (confirmed?: string | null) => {
     setBusy(true);
     try {
       if (!confirmed) {
-        const r = await api.put<Report>(`${url}?dry_run=true`, body(false));
+        const r = await api.put<Report>(`${url}?dry_run=true`, body());
         if (r.needs_confirmation) return setAsking(r);
       }
       await api.put(url, body(confirmed));
@@ -111,19 +120,26 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
       toast.ok('Layout saved');
       goBack(link.device(project.id, device.id));
     } catch (e) {
+      // Something else would go too by now: show the new list.
+      const now = e instanceof ApiError && e.status === 409 ? (e.body as Report) : null;
+      if (now?.needs_confirmation) return setAsking(now);
       setAsking(null);
-      setRefused(message(e));
+      if (e instanceof ApiError && e.status < 500) setRefused(message(e));
+      else toast.error(e);
     } finally {
       setBusy(false);
     }
   };
 
   const added = (kind: NewKind) => {
-    const n = add(draft, kind, grid);
+    const n = add(draft, kind, grid, layout.reserved);
     if (!n) return toast.error('There’s no room for more ports on either side.');
     setDraft(n);
     setPicked(n.blocks.length - 1);
   };
+  const inLayout = new Set(generate(draft.blocks).map((p) => p.code));
+  const outside = layout.left_out.filter((c) => !inLayout.has(c));
+  const joining = layout.left_out.filter((c) => inLayout.has(c));
   const block = picked != null ? draft.blocks[picked] : undefined;
   const removed = report?.devices.filter((d) => d.ports_removed.length || d.cables_removed.length) ?? [];
 
@@ -137,8 +153,8 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
         actions={
           canEdit && (
             <>
-              <Button icon={<Undo2 size={15} />} disabled={draft.past.length === 0} onClick={() => setDraft(undo(draft))}>Undo</Button>
-              <Button variant="primary" icon={<Save size={15} />} busy={busy} disabled={!dirty || !!wrong || !!refused} onClick={() => save(false)}>Save</Button>
+              <Button icon={<Undo2 size={15} />} disabled={draft.past.length === 0} onClick={() => { setDraft(undo(draft)); setPicked(null); }}>Undo</Button>
+              <Button variant="primary" icon={<Save size={15} />} busy={busy} disabled={!dirty || !!wrong || !!refused} onClick={() => save()}>Save</Button>
             </>
           )
         }
@@ -167,7 +183,8 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
           )}
           <Faces draft={draft} grid={grid} whole={!!layout.template.u_height} passive={PASSIVE.includes(layout.template.device_type)} ports={ports} picked={picked} canEdit={canEdit} onPick={setPicked} onChange={setDraft} />
           {canEdit && <p className="small muted"><span className="layout-mouse">Drag a block to move it, also to the other side, or use the arrow keys.</span><span className="layout-touch">Tap a block, then use its buttons to move it.</span> Its ports keep their names and cables.</p>}
-          {layout.left_out.length > 0 && <p className="small muted">Not in this layout: {layout.left_out.join(', ')}. They stay on the device.</p>}
+          {outside.length > 0 && <p className="small muted">Not in this layout: {outside.join(', ')}. They stay on the device.</p>}
+          {joining.length > 0 && <p className="small muted">Already on the device and now part of the layout: {joining.join(', ')}. They keep their settings and cables.</p>}
         </div>
         <aside className="layout-panels" aria-label="Block of ports">
           {block && picked != null && canEdit ? (
@@ -217,7 +234,7 @@ function Editor({ device, layout, ports }: { device: Device; layout: Layout; por
           footer={
             <>
               <Button onClick={() => setAsking(null)}>Cancel</Button>
-              <Button variant="danger" busy={busy} onClick={() => save(true)}>Remove them and save</Button>
+              <Button variant="danger" busy={busy} onClick={() => save(asking.confirm)}>Remove them and save</Button>
             </>
           }
         >
@@ -415,7 +432,8 @@ function Entry({ label, hint, value, number, min, max, maxLength, onSet }: { lab
   const set = (v: string) => {
     if (v === value) return;
     onSet(v);
-    if (number && (v.trim() === '' || !Number.isFinite(Number(v)))) setText(value);
+    // Shows what the block really has: a new value arrives just after this.
+    setText(value);
   };
   return (
     <Field label={label} hint={hint}>

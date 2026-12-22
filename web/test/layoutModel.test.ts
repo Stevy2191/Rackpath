@@ -111,3 +111,9 @@ test('starting from another layout is one step, and has to fit', () => {
   assert.deepEqual(undo(n).blocks, d.blocks);
   assert.equal(startFrom(d, tpl([g({ grid_row: 2 })]), grid), null);
 });
+
+test('a new block skips the names of ports that are not in the layout', () => {
+  const d = add(open(tpl([g({ cols: 12 })])), 'network', grid, ['25', 'X9'])!;
+  assert.equal(codes(d, 1)[0], '26');
+  assert.equal(codes(add(d, 'fibre', grid, ['25', 'X9'])!, 2)[0], 'X10');
+});
