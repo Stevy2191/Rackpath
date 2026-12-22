@@ -183,7 +183,7 @@ export function PlaceInRack({
               onChange={(e) => setSide(e.target.value as typeof side)}
               options={[
                 { value: 'front', label: 'Front' },
-                { value: 'rear', label: 'Rear' },
+                { value: 'rear', label: 'Back' },
                 { value: 'both', label: 'Full depth (front and rear)' },
               ]}
             />
@@ -342,7 +342,7 @@ export function PlaceDevice({ projectId, device, onClose, onSaved }: { projectId
                 onChange={(e) => setFace(e.target.value as typeof face)}
                 options={[
                   { value: 'front', label: 'Front' },
-                  { value: 'rear', label: 'Rear' },
+                  { value: 'rear', label: 'Back' },
                   { value: 'both', label: 'Full depth (front and rear)' },
                 ]}
               />

@@ -95,11 +95,11 @@ export function RackRow({ projectId, racks, canEdit, onChanged }: { projectId: n
       <div className="row">
         <div className="segmented" role="group" aria-label="Rack face">
           {(['front', 'rear'] as Face[]).map((x) => (
-            <button key={x} type="button" aria-pressed={face === x} onClick={() => setFace(x)}>{x === 'front' ? 'Front' : 'Rear'}</button>
+            <button key={x} type="button" aria-pressed={face === x} onClick={() => setFace(x)}>{x === 'front' ? 'Front' : 'Back'}</button>
           ))}
         </div>
         <span className="small muted">
-          {face === 'rear' ? 'Seen from the rear: rows are mirrored. ' : ''}
+          {face === 'rear' ? 'Seen from the back: rows are mirrored. ' : ''}
           {canEdit ? 'Click a free U to add a device; drag devices between racks; drag a rack’s name to reorder.' : ''}
         </span>
       </div>

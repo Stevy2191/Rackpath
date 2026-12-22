@@ -112,13 +112,18 @@ export default function (test, { base, shots }) {
     assert.match(page.url(), /tab=addresses/);
   });
 
-  test('rack faceplate: click a switch port and plug in an end device', async (page) => {
+  const portOn = (page, code, port) => page.locator(`[data-device="${code}"] [data-port="${port}"]`);
+  const openRack = async (page) => {
     await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
-    const sw = page.locator('[data-device="SW20"]');
-    await sw.locator('.fp-port').first().waitFor();
-    assert.equal(await sw.locator('.fp-port').count(), 8);
-    await snap(page, 'faceplate');
-    await sw.locator('[data-port="3"]').click();
+    await portOn(page, 'SW20', '1').waitFor();
+  };
+  const back = (page) => page.getByRole('button', { name: 'Back', exact: true }).click();
+
+  test('rack page: click a switch port and plug in an end device', async (page) => {
+    await openRack(page);
+    assert.equal(await page.locator('[data-device="SW20"] [data-port]').count(), 8);
+    assert.equal(await portOn(page, 'SW20', '3').getAttribute('data-use'), 'free');
+    await portOn(page, 'SW20', '3').click();
     const panel = page.locator('aside');
     await panel.getByText('Port 3', { exact: true }).waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('aside select option')].some((o) => o.textContent.startsWith('Reception PC')));
@@ -126,18 +131,207 @@ export default function (test, { base, shots }) {
     await panel.getByLabel('Plug in a device').selectOption(pcOption);
     await panel.getByRole('button', { name: 'Connect', exact: true }).click();
     await panel.getByRole('link', { name: 'Reception PC' }).waitFor();
-    assert.match(await sw.locator('[data-port="3"]').getAttribute('class'), /fp-device/);
-    await snap(page, 'faceplate-port');
+    await page.locator('[data-device="SW20"] [data-port="3"][data-use="used"]').waitFor();
+    await snap(page, 'rack-port');
 
     // The PC shows which switch port it's on.
     await page.goto(`${base}/p/${s.pid}/devices/${s.pc.id}`);
     await page.getByRole('link', { name: 'port 3' }).waitFor();
 
     // Colour by VLAN, then unplug.
-    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
-    await page.getByRole('button', { name: 'Ports: VLAN' }).click();
-    await page.locator('[data-device="SW20"] [data-port="3"]').click();
+    await openRack(page);
+    await page.getByRole('button', { name: 'VLAN', exact: true }).click();
+    await portOn(page, 'SW20', '3').click();
     await page.getByRole('button', { name: 'Disconnect Reception PC' }).click();
-    await page.waitForFunction(() => !document.querySelector('[data-device="SW20"] [data-port="3"]').className.includes('fp-device'));
+    await page.locator('[data-device="SW20"] [data-port="3"][data-use="free"]').waitFor();
+  });
+
+  test('rack page: a cable shows when you point at its port, or all at once', async (page) => {
+    const sw = (await call(page, 'get', `/api/devices/${s.sw.id}/ports`)).ports;
+    const pp = (await call(page, 'get', `/api/devices/${s.pp.id}/ports`)).ports;
+    const id = (list, code) => list.find((p) => p.code === code).id;
+    await call(page, 'post', '/api/connections', { kind: 'patch', a: { port_id: id(sw, '1') }, b: { port_id: id(pp, '01'), side: 'front' } });
+    await openRack(page);
+    assert.equal(await page.locator('[data-cable]').count(), 0);
+    await portOn(page, 'SW20', '1').hover();
+    await page.locator('[data-cable]').waitFor();
+    assert.equal(await page.locator('[data-cable]').count(), 1);
+    assert.match(await page.locator('.rack-summary').innerText(), /Access switch port 1 → PP01 port 01 → WO01 port A/);
+    await snap(page, 'rack-pointing');
+    await page.getByRole('heading', { level: 1 }).hover();
+    await page.locator('[data-cable]').waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.locator('[data-cable]').waitFor();
+    // A panel port with no cable behind it says so.
+    assert.equal(await portOn(page, 'PP01', '02').getAttribute('data-use'), 'nowire');
+    assert.match(await portOn(page, 'PP01', '02').getAttribute('aria-label'), /no wire behind it/);
+  });
+
+  test('rack page: unplugging asks first', async (page) => {
+    await openRack(page);
+    await portOn(page, 'SW20', '1').click();
+    const panel = page.locator('aside');
+    await panel.locator('.trace').getByText('PP01 01').waitFor();
+    await panel.getByRole('button', { name: 'Unplug', exact: true }).click();
+    await panel.getByRole('button', { name: 'Keep it' }).click();
+    assert.equal(await portOn(page, 'SW20', '1').getAttribute('data-use'), 'used');
+    await panel.getByRole('button', { name: 'Unplug', exact: true }).click();
+    await panel.getByRole('button', { name: 'Yes, unplug it' }).click();
+    await page.locator('[data-device="SW20"] [data-port="1"][data-use="free"]').waitFor();
+    // And plug it back in from here.
+    await panel.getByRole('button', { name: 'Connect a cable' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.getByLabel('Find a device').fill('PP01');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role=dialog] select option')].some((o) => o.textContent.startsWith('01 ')));
+    await dlg.getByRole('button', { name: 'Connect', exact: true }).click();
+    await dlg.waitFor({ state: 'detached' });
+    await page.locator('[data-device="SW20"] [data-port="1"][data-use="used"]').waitFor();
+  });
+
+  test('rack page: the back, and a device turned around', async (page) => {
+    await openRack(page);
+    await back(page);
+    const sw = page.locator('.rack-device[data-device="SW20"]');
+    await sw.getByText('ports on the front').waitFor();
+    assert.equal(await sw.locator('[data-port]').count(), 0);
+    await snap(page, 'rack-back');
+    await sw.click();
+    await page.getByRole('button', { name: 'Turn around' }).click();
+    await portOn(page, 'SW20', '1').waitFor();
+    // Moving it keeps it turned around.
+    await sw.locator('.rack-device-title').dragTo(page.getByRole('button', { name: 'Add a device at U28' }));
+    await page.waitForFunction(() => /U28/.test(document.querySelector('aside .kv')?.textContent ?? ''));
+    await page.reload();
+    await page.locator('.rack-device[data-device="SW20"]').getByText('ports on the back').waitFor();
+    const d = await call(page, 'get', `/api/devices/${s.sw.id}`);
+    assert.equal(d.placement.u, 28);
+    assert.equal(d.placement.reversed, true);
+    await page.locator('.rack-device[data-device="SW20"]').click();
+    await page.getByRole('button', { name: 'Turn around' }).click();
+    await portOn(page, 'SW20', '1').waitFor();
+  });
+
+  test('rack page: with the keyboard', async (page) => {
+    await openRack(page);
+    await page.locator('.rack-device[data-device="PP01"] .rack-device-name-area').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-port')), '01');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-port')), '02');
+    await page.keyboard.press('Enter');
+    await page.locator('aside').getByText('Port 02', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('aside').getByText('Port 02', { exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('data-port')), '02');
+  });
+
+  test('rack page: find, zoom and phone width', async (page) => {
+    await openRack(page);
+    await page.getByLabel('Find in this rack').fill('sw20');
+    await page.getByText('1 device found').waitFor();
+    assert.equal(await page.locator('.rack-device.dim').count(), 1);
+    await page.getByLabel('Find in this rack').fill('');
+    const width = () => page.locator('.rack-drawing').evaluate((e) => e.getBoundingClientRect().width);
+    const before = await width();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    assert.ok((await width()) > before);
+    await page.getByRole('button', { name: 'Fit' }).click();
+    assert.ok(Math.abs((await width()) - before) < 2);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const scrolls = await page.locator('.rack-scroll').evaluate((e) => e.scrollWidth > e.clientWidth);
+    await portOn(page, 'SW20', '1').click();
+    await page.locator('aside').getByText('Port 1', { exact: true }).waitFor();
+    const inView = await page.locator('aside').getByText('Port 1', { exact: true }).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    });
+    await snap(page, 'rack-phone');
+    await page.setViewportSize({ width: 1360, height: 860 });
+    assert.ok(fits, 'the page scrolls sideways');
+    assert.ok(scrolls, 'the drawing scrolls in its own box');
+    assert.ok(inView, 'the port panel is on screen');
+  });
+
+  test('rack page: people who can only look get no buttons to change things', async (page) => {
+    // The server decides who may edit; the page follows what it says.
+    const url = new RegExp(`/api/racks/${s.rack}$`);
+    await page.route(url, async (route) => {
+      const r = await route.fetch();
+      await route.fulfill({ response: r, json: { ...(await r.json()), can_edit: false } });
+    });
+    await openRack(page);
+    await portOn(page, 'SW20', '1').click();
+    const panel = page.locator('aside');
+    await panel.locator('.trace').waitFor();
+    for (const name of ['Unplug', 'Connect a cable', 'Connect']) assert.equal(await panel.getByRole('button', { name, exact: true }).count(), 0, name);
+    await page.locator('.rack-device[data-device="SW20"] .rack-device-title').click();
+    await panel.getByRole('link', { name: 'Open device' }).waitFor();
+    assert.equal(await panel.getByRole('button', { name: 'Turn around' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /Add a device at/ }).count(), 0);
+    await page.unroute(url);
+  });
+
+  test('a full rack of 48-port devices answers quickly, front, back and with all cables', async (page) => {
+    const room = (await call(page, 'get', `/api/projects/${s.pid}/places`)).find((p) => p.kind === 'room' && p.path.endsWith('/SR1'));
+    const rack = (await call(page, 'post', `/api/rooms/${room.id}/racks`, { code: 'RK48', name: 'Full rack', u_height: 24 })).id;
+    const templates = (await call(page, 'get', `/api/projects/${s.pid}/templates`));
+    const t = (key) => (templates.templates ?? templates).find((x) => x.builtin_key === key).id;
+    const made = [];
+    for (const [i, kind] of ['p', 's', 'p', 's', 's', 'p', 's', 's', 'p'].entries()) {
+      const d = await call(page, 'post', `/api/projects/${s.pid}/devices`, {
+        device_type: kind === 's' ? 'switch' : 'patch_panel', name: `${kind === 's' ? 'Switch' : 'Panel'} ${i + 1}`,
+        template_id: t(kind === 's' ? 'switch-48' : 'patch-panel-48'), placement: { type: 'rack', rack_id: rack, u: 20 - i },
+      });
+      made.push({ kind, ports: (await call(page, 'get', `/api/devices/${d.id}/ports`)).ports.filter((p) => p.medium === 'copper') });
+    }
+    const sw = made.filter((m) => m.kind === 's');
+    for (let i = 0; i < 24; i++)
+      await call(page, 'post', '/api/connections', { kind: 'patch', a: { port_id: sw[i % 5].ports[i * 2].id }, b: { port_id: sw[(i + 1) % 5].ports[i * 2 + 1].id } });
+    await page.goto(`${base}/p/${s.pid}/racks/${rack}`);
+    await page.locator('[data-port]').nth(400).waitFor();
+    const slowest = await page.evaluate(async () => {
+      const ports = [...document.querySelectorAll('[data-port]')].filter((_, i) => i % 40 === 0);
+      let max = 0;
+      for (const p of ports) {
+        const before = document.querySelector('.rack-summary').textContent;
+        const t0 = performance.now();
+        p.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+        while (document.querySelector('.rack-summary').textContent === before) {
+          await new Promise(requestAnimationFrame);
+          if (performance.now() - t0 > 2000) break;
+        }
+        max = Math.max(max, performance.now() - t0);
+      }
+      return max;
+    });
+    assert.ok(slowest < 100, `slowest answer to pointing: ${slowest.toFixed(0)} ms`);
+    await snap(page, 'rack-full');
+    await page.setViewportSize({ width: 1920, height: 1000 });
+    await page.locator('[data-device] [data-port="1"][data-use="used"]').first().hover();
+    await snap(page, 'rack-wide');
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await page.locator('[data-device] [data-port="1"][data-use="used"]').first().hover();
+    await snap(page, 'rack-close');
+    await page.getByRole('button', { name: 'Fit' }).click();
+    await page.setViewportSize({ width: 1360, height: 860 });
+    await page.getByRole('button', { name: 'All', exact: true }).click();
+    assert.equal(await page.locator('[data-cable]').count(), 24);
+    await snap(page, 'rack-full-all');
+    await back(page);
+    await page.locator('[data-port="PSU1"]').first().waitFor();
+    await snap(page, 'rack-full-back');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.getByRole('button', { name: 'Front', exact: true }).click();
+    await snap(page, 'rack-full-dark');
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+
+    // Leave the project as the next tests expect it.
+    await call(page, 'delete', `/api/racks/${rack}`, { confirm_code: 'RK48', devices: 'delete' });
+    const left = (await call(page, 'get', `/api/devices/${s.sw.id}/ports`)).ports.find((p) => p.code === '1').front;
+    await call(page, 'delete', `/api/connections/${left.connection_id}`);
   });
 }

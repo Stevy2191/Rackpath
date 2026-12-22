@@ -119,13 +119,13 @@ export default function (test, { base, shots }) {
     await snap(page, 'rack-elevation');
   });
 
-  test('drag a device to another U; rear view shows it as the other face', async (page) => {
+  test('drag a device to another U; the back shows it from behind', async (page) => {
     const rackId = Number(page.url().split('/racks/')[1]);
     await page.locator('.rack-device[data-device=SW01]').dragTo(page.getByRole('button', { name: 'Add a device at U5' }));
     await page.waitForResponse((res) => res.url().includes('/api/racks/') && res.request().method() === 'GET');
     const rack = await api(page, `/api/racks/${rackId}`);
     assert.equal(rack.devices.find((d) => d.code === 'SW01').placement.u, 5);
-    await page.getByRole('button', { name: 'Rear', exact: true }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
     await page.locator('.rack-device.other-face[data-device=SW01]').waitFor();
     await page.getByRole('button', { name: 'Front', exact: true }).click();
   });
