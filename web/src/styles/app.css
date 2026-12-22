@@ -435,7 +435,10 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .rack-tools input { flex: 1 1 9rem; max-width: 16rem; }
 .rack-view { flex: 1; min-width: 0; }
 .rack-bar { position: sticky; top: -1.25rem; z-index: 3; display: flex; gap: 0.75rem; align-items: center; padding: 0.4rem 0; background: var(--color-bg); }
-.rack-summary { flex: 1; min-width: 0; min-height: 1.5em; overflow-wrap: anywhere; font-size: 0.92rem; }
+.rack-bar { height: 3.6rem; }
+/* A fixed height, so pointing never moves the drawing under the pointer. */
+.rack-summary { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.35; }
+.rack-summary span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rack-zoom { flex: none; display: inline-flex; border: 1px solid var(--color-border-strong); border-radius: 6px; overflow: hidden; }
 .rack-zoom button { font: inherit; font-size: 0.85rem; display: grid; place-items: center; min-width: 2.2rem; min-height: 2rem; border: 0; background: var(--color-bg-elevated); color: var(--color-text); cursor: pointer; }
 .rack-zoom button + button { border-left: 1px solid var(--color-border-strong); }
@@ -496,6 +499,9 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
   .rack-side.open { position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 20; max-height: 55vh; background: var(--color-bg-elevated); border-top: 1px solid var(--color-border-strong); box-shadow: 0 -8px 24px var(--color-shadow); }
   .rack-tools button, .rack-zoom button, .rack-side .btn, .port-list button, .rack-tools input { min-height: 44px; }
   .rack-zoom button { min-width: 44px; }
+  .rack-bar { height: 5rem; }
+  .rack-summary { font-size: 0.85rem; }
+  .rack-summary span { -webkit-line-clamp: 3; }
 }
 
 /* Racks side by side. */

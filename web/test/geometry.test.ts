@@ -93,7 +93,10 @@ test('ports without a place are reported, not drawn', () => {
   const ps = [port(1, 1, '1', 0, 0), port(2, 1, '2', null, null)];
   const d = drawnDevices(rack(10), [dev(1, 'A', 3)], ps, 'front')[0];
   assert.equal(drawnPorts(d, ps).length, 1);
-  assert.deepEqual(notDrawn(ps).map((p) => p.code), ['2']);
+  assert.deepEqual(notDrawn(d.device, ps).map((p) => p.code), ['2']);
+  // A shelf's own ports aren't drawn at all.
+  const shelf = { ...d.device, device_type: { key: 'tray' } } as typeof d.device;
+  assert.deepEqual(notDrawn(shelf, ps).map((p) => p.code), ['1', '2']);
 });
 
 test('things on a shelf stand side by side, in order, with up to 8 ports each', () => {
@@ -112,4 +115,11 @@ test('things on a shelf stand side by side, in order, with up to 8 ports each', 
   assert.ok(a.box.x >= d.box.x + 100);
   assert.ok(a.box.x + a.box.w <= b.box.x);
   assert.ok(a.ports.every((p) => p.box.x >= a.box.x && p.box.x + p.box.w <= a.box.x + a.box.w));
+});
+
+test('a port in the last half U of a device stays on the device', () => {
+  const ps = [port(1, 1, '1', 2, 0)];
+  const d = drawnDevices(rack(10), [dev(1, 'A', 3, {}, 1.5)], ps, 'front')[0];
+  const b = drawnPorts(d, ps)[0].box;
+  assert.ok(b.y + b.h <= d.box.y + d.box.h);
 });

@@ -113,7 +113,13 @@ type RackSlot = Extract<Placement, { type: 'rack' }>;
 const NOTHING: Picked = { device: null, port: null };
 const NONE: never[] = [];
 
+/** Starts afresh for each rack: nothing selected, no old message. */
 export function RackPage() {
+  const { id } = useParams();
+  return <OneRack key={id} />;
+}
+
+function OneRack() {
   const { project } = useProject();
   const { id } = useParams();
   const toast = useToast();
@@ -128,6 +134,7 @@ export function RackPage() {
   const [cables, setCables] = useState<'pointed' | 'all'>('pointed');
   const [find, setFind] = useState('');
   const aside = useRef<HTMLElement>(null);
+  const toSide = useRef(false);
   const [modal, setModal] = useState<
     { type: 'edit' | 'delete' | 'move' | 'move-rack' } | { type: 'add' | 'place' | 'choose'; u: number | null } | { type: 'shelf-add' | 'shelf-place'; shelf: Device } | null
   >(null);
@@ -147,8 +154,12 @@ export function RackPage() {
   const pick = useCallback((p: Picked, byKeyboard: boolean) => {
     setPicked(p);
     // With the keyboard, go to what just opened; Escape comes back.
-    if (byKeyboard && p.device != null) setTimeout(() => aside.current?.focus());
+    toSide.current = byKeyboard && p.device != null;
   }, []);
+  useEffect(() => {
+    if (toSide.current) aside.current?.focus();
+    toSide.current = false;
+  }, [picked]);
   const close = useCallback(() => {
     const from = picked.port != null ? `[data-pid="${picked.port}"]` : `[data-did="${picked.device}"] [role=button]`;
     setPicked(NOTHING);
@@ -157,7 +168,7 @@ export function RackPage() {
   useEffect(() => {
     if (picked.device == null || modal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('[role=dialog]')) close();
+      if (e.key === 'Escape' && !e.defaultPrevented) close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

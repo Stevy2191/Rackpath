@@ -118,10 +118,11 @@ export function drawnPorts(d: DrawnDevice, ports: ListedPort[]): DrawnPort[] {
   return mine.map((port) => {
     const u = port.grid_row! >> 1;
     const lower = (port.grid_row! & 1) === 1;
-    // The middle of this U; a half-U device has only half of one.
-    const middle = d.box.y - GAP / 2 + (units < 1 ? (units * U_H) / 2 : u * U_H + U_H / 2);
-    const alone = units < 1 || single(u, port.grid_col!);
-    const top = alone ? middle - ROW_H / 2 : lower ? middle : middle - ROW_H;
+    // The middle of this U; the last one of a 0.5U or 1.5U device is a half.
+    const room = Math.min(1, Math.max(0.5, units - u));
+    const middle = d.box.y - GAP / 2 + (u + room / 2) * U_H;
+    const alone = room < 1 || single(u, port.grid_col!);
+    const top = alone ? middle - ROW_H / 2 - (room < 1 ? 1 : 0) : lower ? middle : middle - ROW_H;
     const labelAbove = alone || !lower;
     const w = CELL * k;
     return {
@@ -171,7 +172,8 @@ export function shelfItems(shelf: DrawnDevice, devices: Device[], ports: ListedP
   });
 }
 
-/** Ports with no room on the drawing. */
-export function notDrawn(ports: ListedPort[]): ListedPort[] {
+/** A device's ports that the drawing leaves out: no room, or on a shelf itself. */
+export function notDrawn(device: Device, ports: ListedPort[]): ListedPort[] {
+  if (device.device_type.key === 'tray') return ports;
   return ports.filter((p) => p.grid_row == null || p.grid_col == null);
 }

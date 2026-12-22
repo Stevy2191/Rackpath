@@ -182,7 +182,7 @@ export function DevicePorts({ device, ports, all, names, onPick }: { device: Dev
   useEffect(() => setFree(false), [device.id]);
   if (ports.length === 0) return null;
   const used = ports.filter((p) => portUse(p) === 'used');
-  const missing = device.placement.type === 'rack' && device.placement.u != null ? notDrawn(ports) : [];
+  const missing = device.placement.type === 'rack' && device.placement.u != null ? notDrawn(device, ports) : [];
   const own = `${names.get(device.id) ?? ''} port `;
   const shown = free ? ports : used;
   return (
@@ -205,7 +205,7 @@ export function DevicePorts({ device, ports, all, names, onPick }: { device: Dev
           <button type="button" className="link-btn" onClick={() => setFree(!free)}>{free ? 'Only ports in use' : 'Show the free ones too'}</button>
         </div>
       )}
-      {missing.length > 0 && <p className="small muted">Not drawn, for lack of room: {missing.map(portName).join(', ')}</p>}
+      {missing.length > 0 && <p className="small muted">Not drawn: {missing.map(portName).join(', ')}</p>}
     </div>
   );
 }

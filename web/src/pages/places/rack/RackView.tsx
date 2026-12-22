@@ -191,6 +191,7 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
   const [drag, setDrag] = useState<Drag | null>(null);
   const press = useRef<{ x: number; y: number; from: number; id: number; shelf: number | null } | null>(null);
   const dragged = useRef(false);
+  const down = useRef<{ x: number; y: number; target: EventTarget } | null>(null);
 
   useLayoutEffect(() => {
     const el = scroll.current!;
@@ -228,6 +229,13 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
       })),
     [rack, devices, ports, view],
   );
+  // Ports you'd see from the other side.
+  const onOther = useMemo(() => {
+    const ids = new Set<number>();
+    for (const d of drawnDevices(rack, devices, ports, view === 'front' ? 'rear' : 'front'))
+      for (const p of d.device.device_type.key === 'tray' ? shelfItems(d, devices, ports).flatMap((i) => i.ports) : drawnPorts(d, ports)) ids.add(p.port.id);
+    return ids;
+  }, [rack, devices, ports, view]);
   const places = useMemo(() => {
     const m = new Map<number, DrawnPort>();
     for (const x of drawn) for (const p of [...x.ports, ...x.items.flatMap((i) => i.ports)]) m.set(p.port.id, p);
@@ -239,8 +247,8 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
       for (const p of [...x.ports, ...x.items.flatMap((i) => i.ports)])
         anchors.set(p.port.id, { x: p.box.x + p.box.w / 2, y: p.box.y + p.box.h / 2, up: p.upsideDown, top: x.d.box.y - 2, bottom: x.d.box.y + x.d.box.h + 2 });
     const colours = new Map(cableList.map((c) => [c.id, c.color]));
-    return cablePaths(cableList, anchors, all, { left: LEFT, right: RIGHT, otherSide: sideName(view === 'front' ? 'rear' : 'front') }).map((p) => ({ ...p, color: colours.get(p.id) ?? PLUG }));
-  }, [drawn, cableList, all, view]);
+    return cablePaths(cableList, anchors, all, { left: LEFT, right: RIGHT, otherSide: sideName(view === 'front' ? 'rear' : 'front'), onOther: (id) => onOther.has(id), nameOf: (id) => names.get(all.get(id)?.device_id ?? -1) ?? null }).map((p) => ({ ...p, color: colours.get(p.id) ?? PLUG }));
+  }, [drawn, cableList, all, view, onOther, names]);
 
   // ---- find
   const q = find.trim().toLowerCase();
@@ -285,6 +293,7 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
   }, []);
   const onPointerDown = (e: PointerEvent) => {
     dragged.current = false;
+    down.current = { x: e.clientX, y: e.clientY, target: e.target };
     const g = didOf(e.target);
     // Touch scrolls; Move… is in the device's panel.
     if (e.button !== 0 || e.pointerType === 'touch' || !g) return;
@@ -296,6 +305,8 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
   const onPointerMove = (e: PointerEvent) => {
     const p = press.current;
     if (!p) return;
+    // The button was let go somewhere we didn't see.
+    if (!(e.buttons & 1)) return endDrag();
     if (!drag && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return;
     if (!dragged.current) {
       dragged.current = true;
@@ -406,7 +417,7 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
   return (
     <div className="rack-view">
       <div className="rack-bar">
-        <div className="rack-summary" role="status">{told}</div>
+        <div className="rack-summary" role="status" title={told}><span>{told}</span></div>
         <div className="rack-zoom" role="group" aria-label="Zoom">
           <button type="button" aria-label="Zoom out" onClick={() => step(0.8)}><ZoomOut size={16} /></button>
           <button type="button" aria-pressed={zoom === null} onClick={() => setZoom(null)}>Fit</button>
@@ -432,7 +443,12 @@ export function RackView({ rack, devices, ports, view, colour, cables, selected,
           onPointerUp={onPointerUp}
           onPointerCancel={endDrag}
           onKeyDown={onKeyDown}
-          onClick={(e) => !dragged.current && pick(e.target, false)}
+          onClick={(e) => {
+            if (dragged.current) return;
+            // What was under the pointer when it went down is what was meant.
+            const d = down.current;
+            pick(d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10 ? d.target : e.target, false);
+          }}
         >
           {base}
           <g className="rack-cables" fill="none">

@@ -254,6 +254,51 @@ export default function (test, { base, shots }) {
     assert.ok(inView, 'the port panel is on screen');
   });
 
+  test('rack page: tapping a free port on a phone opens that port', async (page) => {
+    const context = await page.context().browser().newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await page.context().storageState() });
+    try {
+      const phone = await context.newPage();
+      await openRack(phone);
+      for (const [device, port] of [['PP01', '03'], ['SW20', '2'], ['SW20', '1'], ['PP01', '02']]) {
+        await portOn(phone, device, port).tap();
+        await phone.locator('aside').getByText(`Port ${port}`, { exact: true }).waitFor({ timeout: 3000 });
+        await phone.locator('aside').getByRole('button', { name: 'Close' }).tap();
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('rack page: pointing never moves the drawing, and a lost drag moves nothing', async (page) => {
+    await openRack(page);
+    const top = () => page.locator('.rack-drawing').evaluate((e) => e.getBoundingClientRect().top + document.querySelector('.content').scrollTop);
+    await page.setViewportSize({ width: 1000, height: 860 });
+    const before = await top();
+    await portOn(page, 'SW20', '1').hover();
+    assert.equal(await top(), before);
+    await page.setViewportSize({ width: 1360, height: 860 });
+    // Released outside the window: the next move comes with no button held.
+    const b = await page.locator('.rack-device[data-device="SW20"] .rack-device-title').boundingBox();
+    await page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      const fire = (type, dy, buttons) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons, clientX: x, clientY: y + dy }));
+      fire('pointerdown', 0, 1);
+      fire('pointermove', 60, 0);
+    }, [b.x + 5, b.y + 5]);
+    await page.waitForTimeout(100);
+    assert.equal(await page.locator('.rack-ghost').count(), 0);
+  });
+
+  test('rack page: Escape in a dialog leaves the panel open', async (page) => {
+    await openRack(page);
+    await portOn(page, 'SW20', '2').click();
+    await page.locator('aside').getByRole('button', { name: 'Connect a cable' }).click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('aside').getByText('Port 2', { exact: true }).count(), 1);
+  });
+
   test('rack page: people who can only look get no buttons to change things', async (page) => {
     // The server decides who may edit; the page follows what it says.
     const url = new RegExp(`/api/racks/${s.rack}$`);

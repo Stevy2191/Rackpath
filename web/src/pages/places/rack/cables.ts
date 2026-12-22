@@ -65,17 +65,25 @@ export function cablePaths(
   cables: RackCable[],
   here: Map<number, Anchor>,
   all: Map<number, ListedPort>,
-  view: { left: number; right: number; otherSide: string },
+  view: {
+    left: number;
+    right: number;
+    otherSide: string;
+    /** Whether a port is drawn when you look from the other side. */
+    onOther: (port: number) => boolean;
+    nameOf: (port: number) => string | null;
+  },
 ): CablePath[] {
   const middle = (view.left + view.right) / 2;
   const out: CablePath[] = [];
   cables.forEach((c, i) => {
     let a = here.get(c.a);
     let b = here.get(c.b);
-    let text = all.has(c.b) ? view.otherSide : c.farName;
+    const away = (port: number, name: string) => (view.onOther(port) ? view.otherSide : name);
+    let text = all.has(c.b) ? away(c.b, c.farName) : c.farName;
     if (!a && b) {
       [a, b] = [b, undefined];
-      text = view.otherSide;
+      text = away(c.a, view.nameOf(c.a) ?? '');
     }
     if (!a) return;
     const gap = (p: Anchor) => (p.up ? p.top : p.bottom);

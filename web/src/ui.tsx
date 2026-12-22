@@ -285,7 +285,9 @@ export function Modal({
     const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.modal-x)');
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); // handled: what's behind the dialog stays open
+      onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {
