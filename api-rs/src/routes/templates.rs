@@ -531,7 +531,7 @@ fn curve_json(c: &Option<Vec<CurvePoint>>) -> Option<String> {
 
 /// Writes a template (new when `id` is None) and its groups, overrides
 /// and elements. Returns its id.
-async fn store(
+pub(crate) async fn store(
     conn: &mut SqliteConnection,
     id: Option<i64>,
     project_id: Option<i64>,
@@ -968,7 +968,7 @@ pub async fn instantiate(
 #[derive(Serialize, Default)]
 pub struct DeviceImpact {
     device_id: i64,
-    path: String,
+    pub(crate) path: String,
     ports_added: Vec<String>,
     ports_removed: Vec<String>,
     ports_changed: Vec<String>,
@@ -977,10 +977,10 @@ pub struct DeviceImpact {
 }
 
 impl DeviceImpact {
-    fn destructive(&self) -> bool {
+    pub(crate) fn destructive(&self) -> bool {
         !self.ports_removed.is_empty() || !self.cables_removed.is_empty() || self.unplaced
     }
-    fn any(&self) -> bool {
+    pub(crate) fn any(&self) -> bool {
         self.destructive() || !self.ports_added.is_empty() || !self.ports_changed.is_empty()
     }
 }
@@ -998,7 +998,7 @@ struct DeviceBits {
 }
 
 /// Brings one device in line with a changed template.
-async fn sync_device(
+pub(crate) async fn sync_device(
     conn: &mut SqliteConnection,
     device_id: i64,
     old: &Prepared,
@@ -1054,13 +1054,18 @@ async fn sync_device(
         };
         // A cage port keeps the optic it holds while the cage stays the same.
         let same_connector = port.connector.as_deref() == v.connector.map(Connector::name);
-        let (transceiver, medium) =
+        let (transceiver, medium, fiber_mode) =
             if same_connector && matches!(v.connector, Some(Connector::Cage(_))) {
-                (port.transceiver.clone(), port.medium.clone())
+                (
+                    port.transceiver.clone(),
+                    port.medium.clone(),
+                    port.fiber_mode.clone(),
+                )
             } else {
                 (
                     v.transceiver.map(|t| t.name.to_string()),
                     v.medium.as_str().to_string(),
+                    v.fiber_mode.clone(),
                 )
             };
         let changed = port.face != v.face
@@ -1069,7 +1074,7 @@ async fn sync_device(
             || port.medium != medium
             || port.connector.as_deref() != v.connector.map(Connector::name)
             || port.transceiver != transceiver
-            || port.fiber_mode != v.fiber_mode
+            || port.fiber_mode != fiber_mode
             || port.outlet_group != v.outlet_group
             || port.sort_order != g.index as i64 + 1;
         if !changed {
@@ -1128,7 +1133,7 @@ async fn sync_device(
         .bind(&medium)
         .bind(v.connector.map(Connector::name))
         .bind(&transceiver)
-        .bind(&v.fiber_mode)
+        .bind(&fiber_mode)
         .bind(v.outlet_group)
         .bind(g.index as i64 + 1)
         .bind(now_ts())

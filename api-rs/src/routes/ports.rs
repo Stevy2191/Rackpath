@@ -170,6 +170,17 @@ impl PortRow {
     }
 }
 
+/// All of a device's ports, in their usual order.
+pub async fn port_rows(conn: &mut SqliteConnection, device_id: i64) -> AppResult<Vec<PortRow>> {
+    Ok(sqlx::query_as::<_, PortRow>(concat!(
+        port_select!(),
+        "WHERE o.device_id = ? ORDER BY o.sort_order, o.id"
+    ))
+    .bind(device_id)
+    .fetch_all(conn)
+    .await?)
+}
+
 /// A device's template-made ports, in one query.
 pub async fn template_ports(
     conn: &mut SqliteConnection,

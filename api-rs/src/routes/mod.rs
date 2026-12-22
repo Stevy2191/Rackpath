@@ -205,6 +205,10 @@ pub fn router(state: AppState) -> Router {
                 .patch(devices::update)
                 .delete(devices::remove),
         )
+        .route(
+            "/api/devices/{id}/layout",
+            get(layouts::get_one).put(layouts::update),
+        )
         .route("/api/devices/{id}/checked", post(devices::mark_checked))
         .route(
             "/api/devices/{id}/not-a-device",
