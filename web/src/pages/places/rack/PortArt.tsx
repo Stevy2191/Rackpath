@@ -50,6 +50,15 @@ const Cage = () => (
   </>
 );
 
+/** Any other connector, such as one that stacks switches. */
+const Slot = () => (
+  <>
+    <rect x=".5" y="3" width="23" height="15" rx="1" stroke="#5d6874" />
+    <path d="M1.5 4H22.5" stroke="#fff" strokeOpacity=".45" strokeWidth=".8" />
+    <rect x="3" y="7.5" width="18" height="6" rx="1" fill={HOLE} />
+  </>
+);
+
 const Inlet = () => (
   <>
     <rect x=".5" y=".5" width="29" height="23" rx="2" stroke="#10141a" />
@@ -80,6 +89,12 @@ export const PortSymbols = memo(function PortSymbols() {
         <circle cx="8.8" cy="10.6" r="1.4" fill="#fff" />
         <circle cx="17.2" cy="10.6" r="1.4" fill="#fff" />
       </symbol>
+      <symbol id="port-ot0" viewBox="0 0 24 21"><Slot /><path d="M5 10.5H19" stroke="#59636f" strokeWidth="1.2" /></symbol>
+      <symbol id="port-ot1" viewBox="0 0 24 21">
+        <Slot />
+        <rect x="4" y="6" width="16" height="9" rx="1.5" fill="currentColor" stroke={DARK} strokeWidth=".6" />
+        <path d="M6 7.3H18" stroke="#fff" strokeOpacity=".55" strokeWidth=".8" />
+      </symbol>
       <symbol id="port-po0" viewBox="0 0 30 24"><Inlet /><path d="M15 6V10.5M9 12.5V17M21 12.5V17" stroke="#8b97a7" strokeWidth="2.2" /></symbol>
       <symbol id="port-po1" viewBox="0 0 30 24">
         <Inlet />
@@ -102,6 +117,7 @@ function symbol(p: Look, use: PortUse): string {
   if (p.medium === 'power') return `po${n}`;
   if (use === 'nowire') return 'pjx';
   if (p.medium === 'fiber' || /sfp|xfp|gbic/i.test(`${p.connector ?? ''} ${p.transceiver ?? ''}`)) return `sf${n}`;
+  if (p.connector === 'Other') return `ot${n}`;
   return `${p.role === 'passive' ? 'pj' : 'rj'}${n}`;
 }
 

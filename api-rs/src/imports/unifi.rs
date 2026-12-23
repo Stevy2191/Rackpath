@@ -20,7 +20,7 @@ use super::{
     mac, text, Covers, Snapshot, SrcDevice, SrcLease, SrcNetwork, SrcReservation, SrcWlan,
 };
 use crate::domain::ip::{parse_cidr, Addr, Cidr};
-use crate::domain::unifi_models;
+use crate::domain::models::{self, UBIQUITI};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
@@ -249,7 +249,7 @@ pub fn map_devices(v: &Value) -> Vec<SrcDevice> {
             let known = [s(d, "model"), model.clone()]
                 .iter()
                 .flatten()
-                .find_map(|m| unifi_models::find(m));
+                .find_map(|m| models::find(m).filter(|k| k.maker == &UBIQUITI));
             Some(SrcDevice {
                 external_id: id,
                 name: text(
@@ -268,7 +268,7 @@ pub fn map_devices(v: &Value) -> Vec<SrcDevice> {
                     .to_string(),
                 mac: m,
                 ips: ip.into_iter().collect(),
-                manufacturer: Some(unifi_models::MAKER.into()),
+                manufacturer: Some(UBIQUITI.name.into()),
                 model: known.map(|k| k.sku.to_string()).or(model),
                 serial: text(s(d, "serial").or(s(d, "serialNumber")).as_deref(), 100),
                 firmware: text(s(d, "version").or(s(d, "firmwareVersion")).as_deref(), 100),

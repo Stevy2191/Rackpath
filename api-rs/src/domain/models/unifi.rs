@@ -1,104 +1,17 @@
-//! Ubiquiti UniFi rack models and their real port layouts, shipped as
-//! built-in templates. Pure, unit-tested.
-//!
-//! Blocks start at their true place on a face 48 columns wide and are
-//! numbered as printed on the device. The codes are what UniFi reports as a
+//! Ubiquiti UniFi rack models. The codes are what UniFi reports as a
 //! device's model.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use super::{ports, rj, Block, Maker, Model, G1, G10, G2};
 
-use serde_json::{json, Value};
-
-pub const MAKER: &str = "Ubiquiti";
-
-/// A block of ports on one face.
-#[derive(Clone, Copy, Debug)]
-pub struct Block {
-    rear: bool,
-    row: u16,
-    col: u16,
-    rows: u16,
-    cols: u16,
-    connector: &'static str,
-    prefix: &'static str,
-    speed: Option<u32>,
-    poe: Option<&'static str>,
-    start: Option<u32>,
-    console: bool,
-}
-
-/// `rows` × `cols` ports with their top left corner at (`row`, `col`).
-const fn ports(row: u16, col: u16, rows: u16, cols: u16, connector: &'static str) -> Block {
-    Block {
-        rear: false,
-        row,
-        col,
-        rows,
-        cols,
-        connector,
-        prefix: "",
-        speed: None,
-        poe: None,
-        start: None,
-        console: false,
-    }
-}
-
-impl Block {
-    const fn rear(self) -> Block {
-        Block { rear: true, ..self }
-    }
-    const fn poe(self, poe: &'static str) -> Block {
-        Block {
-            poe: Some(poe),
-            ..self
-        }
-    }
-    const fn named(self, prefix: &'static str) -> Block {
-        Block { prefix, ..self }
-    }
-    /// The first port's number, whatever comes before it.
-    const fn from(self, start: u32) -> Block {
-        Block {
-            start: Some(start),
-            ..self
-        }
-    }
-    fn json(&self) -> Value {
-        let mut v = json!({
-            "face": if self.rear { "rear" } else { "front" },
-            "grid_row": self.row, "grid_col": self.col, "rows": self.rows, "cols": self.cols,
-            "prefix": self.prefix, "connector": self.connector,
-        });
-        if let Some(s) = self.speed {
-            v["speed"] = json!(s);
-        }
-        if let Some(p) = self.poe {
-            v["poe"] = json!(p);
-        }
-        if let Some(n) = self.start {
-            v["start"] = json!(n);
-            v["start_fixed"] = json!(true);
-        }
-        if self.console {
-            v["medium"] = json!("console");
-        }
-        v
-    }
-}
-
-/// RJ45 ports of a speed in Mbit/s.
-const fn rj(row: u16, col: u16, rows: u16, cols: u16, speed: u32) -> Block {
-    Block {
-        speed: Some(speed),
-        ..ports(row, col, rows, cols, "RJ45")
-    }
-}
-
-const G1: u32 = 1_000;
-const G2: u32 = 2_500;
-const G10: u32 = 10_000;
+pub static UBIQUITI: Maker = Maker {
+    name: "Ubiquiti",
+    key: "unifi",
+    line: "UniFi ",
+    known_as: &["ubiquiti", "unifi"],
+    endings: &[
+        "AR", "AU", "BR", "CA", "CN", "EU", "IN", "JP", "KR", "R", "TW", "U", "UK", "US",
+    ],
+};
 
 /// The power socket most models have at the back, on the right.
 const MAINS: Block = ports(1, 42, 1, 1, "C14").named("PSU").rear();
@@ -115,94 +28,9 @@ const CONSOLE: Block = Block {
     ..ports(1, 6, 1, 1, "RJ45").named("CON").rear()
 };
 
-/// One rack model.
-#[derive(Debug)]
-pub struct Model {
-    pub sku: &'static str,
-    /// The maker's name for it, without "UniFi".
-    pub name: &'static str,
-    pub device_type: &'static str,
-    u: u16,
-    /// Most power it draws, where the maker says.
-    max_w: Option<u32>,
-    /// Deep enough to need the rack's full depth.
-    deep: bool,
-    /// What UniFi calls it, besides the SKU.
-    codes: &'static [&'static str],
-    blocks: Vec<Block>,
-}
-
-impl Model {
-    /// The built-in template's key.
-    pub fn key(&self) -> String {
-        format!("unifi-{}", self.sku.to_ascii_lowercase())
-    }
-
-    /// The built-in template, as the API takes it.
-    pub fn template(&self) -> Value {
-        let mut v = json!({
-            "name": format!("UniFi {} ({})", self.name, self.sku),
-            "device_type": self.device_type,
-            "manufacturer": MAKER,
-            "model": self.sku,
-            "u_height": self.u,
-            "port_groups": self.blocks.iter().map(Block::json).collect::<Vec<_>>(),
-        });
-        if self.deep {
-            v["depth"] = json!("full");
-        }
-        if let Some(w) = self.max_w {
-            v["power"] = json!({ "max_w": w });
-        }
-        v
-    }
-}
-
-fn normal(s: &str) -> String {
-    s.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
-}
-
-/// Endings of an SKU that only say where it's sold.
-const REGIONS: &[&str] = &[
-    "AR", "AU", "BR", "CA", "CN", "EU", "IN", "JP", "KR", "R", "TW", "U", "UK", "US",
-];
-
-/// The model UniFi (or a person) means by `text`: its SKU or one of UniFi's
-/// codes, whatever the case and punctuation, with or without a region.
-pub fn find(text: &str) -> Option<&'static Model> {
-    static BY_CODE: OnceLock<HashMap<String, usize>> = OnceLock::new();
-    let by_code = BY_CODE.get_or_init(|| {
-        models()
-            .iter()
-            .enumerate()
-            .flat_map(|(i, m)| {
-                std::iter::once(m.sku)
-                    .chain(m.codes.iter().copied())
-                    .map(move |c| (normal(c), i))
-            })
-            .collect()
-    });
-    let get = |s: &str| by_code.get(&normal(s)).map(|&i| &models()[i]);
-    let text = text.trim();
-    get(text).or_else(|| {
-        let (start, end) = text.rsplit_once('-')?;
-        REGIONS
-            .iter()
-            .any(|r| r.eq_ignore_ascii_case(end))
-            .then(|| get(start))?
-    })
-}
-
-pub fn models() -> &'static [Model] {
-    static MODELS: OnceLock<Vec<Model>> = OnceLock::new();
-    MODELS.get_or_init(build)
-}
-
-fn build() -> Vec<Model> {
+pub(super) fn build() -> Vec<Model> {
     let switch = |sku, name, max_w, codes, front: &[Block], back: &[Block]| Model {
+        maker: &UBIQUITI,
         sku,
         name,
         device_type: "switch",
@@ -915,42 +743,8 @@ fn build() -> Vec<Model> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{find, models};
     use super::*;
-    use crate::domain::media::Connector;
-
-    #[test]
-    fn blocks_fit_and_dont_overlap() {
-        for m in models() {
-            for (i, a) in m.blocks.iter().enumerate() {
-                assert!(
-                    a.row + a.rows <= 2 * m.u && a.col + a.cols <= 48,
-                    "{} {a:?}",
-                    m.sku
-                );
-                assert!(Connector::parse(a.connector).is_some(), "{}", a.connector);
-                for b in &m.blocks[i + 1..] {
-                    let apart = a.rear != b.rear
-                        || a.row + a.rows <= b.row
-                        || b.row + b.rows <= a.row
-                        || a.col + a.cols <= b.col
-                        || b.col + b.cols <= a.col;
-                    assert!(apart, "{}: {a:?} and {b:?}", m.sku);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn every_code_means_one_model() {
-        let mut seen = HashMap::new();
-        for m in models() {
-            for c in std::iter::once(&m.sku).chain(m.codes) {
-                let before = seen.insert(normal(c), m.sku);
-                assert!(before.is_none_or(|b| b == m.sku), "{c}: {before:?}");
-                assert_eq!(find(c).map(|f| f.sku), Some(m.sku));
-            }
-        }
-    }
 
     #[test]
     fn finds_models_as_people_and_unifi_write_them() {
@@ -982,7 +776,7 @@ mod tests {
             };
             (n(false), n(true))
         };
-        for m in models().iter().filter(|m| m.device_type == "switch") {
+        for m in build().iter().filter(|m| m.device_type == "switch") {
             let front = count(m.sku).0;
             let want = match m.sku {
                 "USW-Aggregation" => 8,

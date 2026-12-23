@@ -547,6 +547,14 @@ async fn zabbix_hosts() {
         .clone();
     assert_eq!(app01["site"]["id"], apps["id"], "{app01}");
     assert_eq!(sw["manufacturer"], "Cisco");
+    let (_, r) = app
+        .get(&c, &format!("/api/devices/{}/ports", id(&sw)))
+        .await;
+    assert_eq!(
+        r["ports"].as_array().unwrap().len(),
+        54,
+        "its model's layout: 48, console, management, two to stack, two for power"
+    );
     // The code comes from the host's name in Zabbix.
     assert_eq!(sw["code"], "CORE-SWITCH-1");
     let (_, d) = app.get(&c, &format!("/api/devices/{}", id(&sw))).await;
@@ -955,6 +963,41 @@ async fn unifi_models_bring_their_layout() {
     let (_, r) = app.post(&c, &sync, json!({})).await;
     assert_eq!(r["changed"], 0, "{r}");
     assert_eq!(ports(core).await, 28);
+}
+
+#[tokio::test]
+async fn known_models_are_offered_by_maker() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let p = app.project(&c, "OFFER").await;
+    let url = format!("/api/projects/{p}/devices");
+    let offer = |body: Value| {
+        let (app, c, url) = (&app, &c, &url);
+        async move {
+            let d = post_ok(app, c, url, body).await;
+            let (_, d) = app.get(c, &format!("/api/devices/{}", id(&d))).await;
+            d["suggested_layout"]["model"].clone()
+        }
+    };
+    let made = |maker: &str, model: &str| json!({ "device_type": "switch", "manufacturer": maker, "model": model });
+    assert_eq!(
+        offer(made("Cisco Systems", "C9300-48P-A")).await,
+        "C9300-48P"
+    );
+    assert_eq!(offer(made("Fortinet", "FortiSwitch 648F")).await, "FS-648F");
+    assert!(offer(made("Example", "C9300-48P")).await.is_null());
+
+    // With an uplink module, it has its layout; the plain one is no offer.
+    let (_, t) = app.get(&c, &format!("/api/projects/{p}/templates")).await;
+    let template = |model: &str| {
+        let t = t["templates"].as_array().unwrap();
+        id(t.iter().find(|t| t["model"] == model).unwrap())
+    };
+    let with_module = template("C9300-48P + C9300-NM-8X");
+    let from = |t: i64| json!({ "template_id": t, "model": "C9300-48P" });
+    assert!(offer(from(with_module)).await.is_null());
+    // Another model's layout doesn't stop the offer.
+    assert_eq!(offer(from(template("C9300-24P"))).await, "C9300-48P");
 }
 
 #[tokio::test]
