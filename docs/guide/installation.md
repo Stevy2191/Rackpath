@@ -62,6 +62,16 @@ docker compose up -d
 docker compose logs rackpath | grep password
 ```
 
+Or without Compose:
+
+```bash
+docker run -d --name rackpath -p 8080:8080 -v rackpath-data:/data \
+  -e RACKPATH_ENCRYPTION_KEY=$(openssl rand -hex 32) ghcr.io/stevy2191/rackpath:latest
+```
+
+Write that key down: you need the same one whenever you make the container
+again. `docker inspect rackpath` shows it.
+
 ## Choosing HTTPS
 
 The install script asks which of these you want:
@@ -108,10 +118,18 @@ Settings live in `.env` next to `docker-compose.yml`. After changing one, run
 | `RACKPATH_BIND_ADDRESS` | `0.0.0.0` | Which address the port is published on (`127.0.0.1` with Caddy) |
 | `RACKPATH_HTTPS_MODE` | `http` | `caddy`, `proxy` or `http` |
 | `RACKPATH_HOSTNAME` | | Caddy: the name or IP the certificate is for |
+| `RACKPATH_HTTPS_PORT`, `RACKPATH_HTTP_PORT` | `443`, `80` | Caddy's ports (HTTP redirects to HTTPS) |
+| `COMPOSE_PROFILES` | | `caddy` runs the Caddy container |
 | `RACKPATH_PUBLIC_URL` | | The address people use; used in invitation links and report QR codes |
 | `RACKPATH_COOKIE_SECURE` | `false` | `true` when reached over HTTPS |
 | `RACKPATH_TRUST_PROXY` | `false` | `true` behind a reverse proxy |
+| `IMAGE_TAG` | `latest` | The Docker image to run: `latest` (the newest release), a version such as `2.1.0`, or `edge` (every change, before it's released) |
+| `RACKPATH_UPDATE_CHECK` | `true` | `false` stops **Settings → About** from asking GitHub for the latest version |
 | `RACKPATH_AUDIT_RETENTION_DAYS` | forever | Delete change history older than this many days |
+
+The install script sets the ones for HTTPS together, so to change that choice
+run it again. The server's own settings are in
+[api-rs/README.md](https://github.com/Stevy2191/Rackpath/blob/main/api-rs/README.md#settings-environment-variables).
 
 ## First sign-in
 
@@ -135,3 +153,17 @@ container. `docker-compose.yml` already includes the one setting it needs:
 It lets the container's non-root user open ping sockets, inside the
 container only. No extra capabilities are added. If you run Rackpath with
 `docker run`, add `--sysctl net.ipv4.ping_group_range="0 2147483647"`.
+
+## Moving from Rackpath v1
+
+Version 2 starts with a fresh database. To bring data from a v1 (MariaDB)
+database into a new, empty v2:
+
+```bash
+export RACKPATH_V1_JWT_SECRET=...   # v1's RACKPATH_JWT_SECRET, for integration secrets
+docker compose exec -e RACKPATH_V1_JWT_SECRET rackpath rackpath import-v1 --from "mysql://rackpath:PASSWORD@v1-host:3306/rackpath" --dry-run
+```
+
+It shows what it would bring across. Leave out `--dry-run` to import. Details
+are in
+[api-rs/README.md](https://github.com/Stevy2191/Rackpath/blob/main/api-rs/README.md#bringing-v1-data-across).

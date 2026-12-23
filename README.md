@@ -1,266 +1,145 @@
-<p align="center">
-  <img src="docs/banner.svg" alt="Rackpath — network documentation and infrastructure management for IT teams and homelabs" width="100%" />
-</p>
+<p><img src="web/public/favicon.svg" alt="Rackpath logo" width="96" height="96"></p>
 
-<p align="center">
-  <strong>Network documentation for IT teams and homelabs</strong>
-</p>
+# Rackpath
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Stevy2191/Rackpath?style=flat-square" alt="License"></a>
-  <a href="https://github.com/Stevy2191/Rackpath/stargazers"><img src="https://img.shields.io/github/stars/Stevy2191/Rackpath?style=flat-square" alt="GitHub stars"></a>
-  <img src="https://img.shields.io/badge/version-2.0.0-4adede?style=flat-square" alt="Version">
-</p>
+**Network documentation for IT teams and homelabs, written in Rust.** Keep your sites,
+racks, ports, cables, IP addresses and VLANs in one place, and see what's plugged in
+where on drawings that look like your real equipment.
 
----
+[![Rust API](https://github.com/Stevy2191/Rackpath/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Rackpath/actions/workflows/rust.yml)
+[![Web app](https://github.com/Stevy2191/Rackpath/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Rackpath/actions/workflows/web.yml)
+[![Release](https://img.shields.io/github/v/release/Stevy2191/Rackpath)](https://github.com/Stevy2191/Rackpath/releases/latest)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-## What is Rackpath?
+![A rack in Rackpath, with one port selected and its cable traced to the PC at the other end](docs/screenshots/main.png)
 
-Rackpath is self-hosted documentation software for IT infrastructure. It
-records what you have, where it is and how it's connected: sites, floors and
-rooms, racks and the devices in them, every port and cable, IP plans, VLANs
-and Wi-Fi, power, and network diagrams.
+Free and open source, and you host it yourself: one small Docker container with its data
+in one SQLite file. Rackpath documents your network; it isn't a monitoring system.
+Nothing on your network is scanned unless you turn that on.
 
-Rackpath documents your network; it isn't a monitoring system. Inventory
-comes from you and from systems you already run: UniFi, Zabbix and your
-Windows DHCP/DNS servers, which push to Rackpath rather than being logged in
-to. To find what nobody wrote down, an admin can turn on **discovery**: a
-gentle ping sweep of a prefix and read-only SNMP reads of your routers' ARP
-tables and switches' MAC address tables. Nothing is scanned until you turn it
-on, and what it finds waits for you to review it.
+## Install
 
-It's one small container (or one binary) with its data in one SQLite file.
-
-## ✨ Features
-
-- 🏢 **Sites, floors and rooms**, with floor plans you upload and draw rooms
-  on, and racks and floor-standing devices placed on them
-- 🗄️ **Rack elevations**, front and rear, in half-U steps with zero-U side
-  mounts; click a free U to add a device, drag to move it
-- 🔌 **Ports and cabling**: patch cords and permanent cabling through patch
-  panels and wall outlets, connector and optic compatibility checks (RJ45,
-  SFP/SFP+/SFP28/QSFP, LC/SC/MPO, Cat5e–Cat8, OM1–OM5, OS1/OS2, DAC/AOC), and
-  end-to-end tracing of every chain
-- 🌐 **IP address management**: prefixes that nest by themselves, DHCP pools
-  and reserved ranges, an address map, free addresses, and warnings
-- 📡 **Discovery** (opt-in): ping sweeps of a prefix and SNMP reads of ARP and
-  MAC address tables, by hand or on a schedule; found hosts are listed for
-  you to document or ignore, with their MAC and switch port
-- 🏷️ **VLANs and Wi-Fi networks** on ports, and **tags** on devices
-- 🧩 **Device templates** with a port layout designer; editing a template
-  updates every device made from it, after showing exactly what changes
-- ⚡ **Power**: outlets, inlets and cords, load and failover load per feed,
-  UPS runtime with battery modules
-- 🔗 **Integrations**: UniFi Network (with DHCP), UniFi Protect and Access,
-  Zabbix, Windows DHCP/DNS (pushed by a PowerShell script), and CSV import,
-  with safeguards against an import changing too much at once
-- 🗺️ **Diagrams** whose links can be backed by documented cables
-- 📄 **PDF reports** with a QR code on every section, **bills of materials**,
-  and CSV exports
-- 🚚 **Moves** of devices, racks, floors and whole buildings (also between
-  projects), previewed before they happen
-- 👥 **Users, roles and invitations**: reader, editor or admin of every project,
-  one project, or part of one; two-factor sign-in; a full change history
-
-## 📸 Screenshots
-
-| Floor plan | Rack elevation |
-|---|---|
-| ![Floor plan](docs/screenshots/floor-plan.png) | ![Rack elevation](docs/screenshots/rack-elevation.png) |
-
-| Patching | Cable trace |
-|---|---|
-| ![Rack patching view](docs/screenshots/rack-patching.png) | ![Port and its traced chain](docs/screenshots/port-trace.png) |
-
-| IP address map | Template designer |
-|---|---|
-| ![Prefix with its address map](docs/screenshots/prefix.png) | ![Template designer](docs/screenshots/template-designer.png) |
-
-## 📖 Guide
-
-The **[Rackpath guide](docs/guide/README.md)** walks through installing,
-setting up and using everything: places and racks, cabling, IP addresses,
-integrations, network discovery, users, backups and troubleshooting.
-
-## 🚀 Install
+On a Linux server with Docker and Docker Compose v2:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Stevy2191/Rackpath/main/deploy.sh | bash
 ```
 
-This creates a `rackpath/` folder with `docker-compose.yml` and `.env` (with a
-new encryption key), asks how people will reach Rackpath (see
-[HTTPS](#https)), starts Rackpath, and prints the first password for `admin`.
-You choose your own password at the first sign-in. Run it again any time: it
-keeps your `.env` and key, and lets you change your answers.
+The script asks how people will reach Rackpath (its own HTTPS, your reverse proxy, or
+plain HTTP for testing), starts it, and prints the first password for `admin`. Back up the
+`.env` file it makes: it holds the key to your stored credentials.
 
-### By hand
+**[The install guide](docs/guide/installation.md)** has the other ways to install, HTTPS
+and every setting. **[Backups and updates](docs/guide/backups-and-updates.md)** covers
+the rest.
+
+## Your first site in five steps
+
+1. **Sign in** as `admin`, choose your own password, and name your first project.
+2. **Add a site**: **Sites** > **Add site**. Give it the block of IP addresses it uses, if
+   you know it.
+3. **Bring your devices in**: under **Integrations**, connect UniFi or Zabbix, or import a
+   CSV file. Or click **Add device** and find the model by name.
+4. **Add a rack** if you want one, and click a free space to put a device in it. Racks are
+   optional.
+5. **Connect the ports**: click a port on the drawing and choose what's plugged into it.
+   From then on, pointing at the port shows where its cable goes.
+
+## Highlights
+
+**Racks and devices**
+- Racks drawn to scale, front and back, with ports and power sockets where they are on the
+  real device. Click a port to see its details; drag a device to move it.
+- Ready-made layouts for common UniFi, Cisco Catalyst, FortiGate and FortiSwitch models.
+  Devices that an import brings in get theirs by themselves.
+- A port layout editor for everything else.
+- Sites, buildings, floors and rooms, with floor plans you can draw rooms on.
+
+**Ports and cabling**
+- Patch cords and permanent cabling through patch panels and wall outlets, traced from end
+  to end.
+- Warnings about connectors, optics and cable types that don't go together.
+- Power: outlets and cords, load on each feed and when one fails, and UPS runtime.
+
+**IP addresses, VLANs and Wi-Fi**
+- Prefixes that nest by themselves, DHCP pools and reserved ranges, a map of every address,
+  and the next free one.
+- VLANs and Wi-Fi networks, and which VLANs each port carries.
+
+**Keeping it up to date**
+- Integrations with UniFi Network, Protect and Access, Zabbix, and Windows DHCP and DNS,
+  plus CSV import. An import that would change too much at once stops and asks.
+- Network discovery, off by default: ping sweeps and read-only SNMP find what nobody wrote
+  down and list it for you to review.
+
+**Sharing**
+- PDF reports with QR codes, bills of materials, CSV exports and network diagrams.
+- Readers, editors and admins, for every project, one project or part of one.
+
+**Security**
+- Two-factor sign-in, which you can require for everyone, and a full change history.
+- Stored keys and passwords are encrypted and never sent back to the browser.
+- Discovery only looks at private addresses, and the container needs no extra privileges.
+
+The **[guide](docs/guide/README.md)** explains each of these, also as a
+[searchable website](https://stevy2191.github.io/Rackpath/).
+
+<details>
+<summary>More screenshots</summary>
+
+<table>
+  <tr>
+    <td colspan="2"><a href="docs/screenshots/dark.png"><img src="docs/screenshots/dark.png" alt="The same rack in the dark theme, with all cables shown"></a><br><sub>Dark theme, with every cable shown</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/rack-back.png"><img src="docs/screenshots/rack-back.png" alt="The back of a rack, with power sockets and stacking connectors"></a><br><sub>The back of a rack</sub></td>
+    <td width="50%"><a href="docs/screenshots/floor-plan.png"><img src="docs/screenshots/floor-plan.png" alt="A floor plan with three rooms and two racks"></a><br><sub>Floor plan</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screenshots/port-trace.png"><img src="docs/screenshots/port-trace.png" alt="A port's cable traced through a patch panel and a wall outlet to a PC"></a><br><sub>A cable traced from end to end</sub></td>
+    <td width="50%"><a href="docs/screenshots/layout-editor.png"><img src="docs/screenshots/layout-editor.png" alt="The port layout editor, with the front and back of a switch"></a><br><sub>Port layout editor</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="docs/screenshots/prefix.png"><img src="docs/screenshots/prefix.png" alt="A subnet's address map, with used addresses and a DHCP pool"></a><br><sub>Address map of a subnet</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots show a made-up network.</sub>
+
+</details>
+
+## Building from source
 
 ```bash
-mkdir rackpath && cd rackpath
-curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Rackpath/main/docker-compose.yml
-curl -fsSL https://raw.githubusercontent.com/Stevy2191/Rackpath/main/.env.example -o .env
-sed -i "s/^RACKPATH_ENCRYPTION_KEY=.*/RACKPATH_ENCRYPTION_KEY=$(openssl rand -hex 32)/" .env
-docker compose up -d
-docker compose logs rackpath | grep password
-```
-
-Or without Compose:
-
-```bash
-docker run -d --name rackpath -p 8080:8080 -v rackpath-data:/data \
-  -e RACKPATH_ENCRYPTION_KEY=$(openssl rand -hex 32) ghcr.io/stevy2191/rackpath:latest
-```
-
-### From a clone of this repository
-
-```bash
-git clone https://github.com/Stevy2191/Rackpath.git && cd Rackpath
+git clone https://github.com/Stevy2191/Rackpath.git
+cd Rackpath
 sudo ./update.sh
 ```
 
-`update.sh` writes `.env` with a new encryption key the first time, builds
-the image from the code and starts it (`--image` uses the published image
-instead of building). Set the port and address in `.env` (see below).
+This builds the Docker image from the newest code and starts it; run it again to update. To work
+on the code, see **[api-rs/README.md](api-rs/README.md)** (the server, in Rust) and
+**[web/README.md](web/README.md)** (the web app, in React and TypeScript).
 
-### Settings
+## Documentation
 
-| Setting | Default | |
-|---|---|---|
-| `RACKPATH_ENCRYPTION_KEY` | required | 64 hex characters (`openssl rand -hex 32`). Encrypts stored integration secrets. **Back it up with your data.** |
-| `RACKPATH_HTTPS_MODE` | `http` | `caddy`, `proxy` or `http` (see [HTTPS](#https)); `deploy.sh` sets the rest to match |
-| `RACKPATH_PORT` | `8080` | Host port for Rackpath (Compose) |
-| `RACKPATH_BIND_ADDRESS` | `0.0.0.0` | Where that port is published; `127.0.0.1` with Caddy |
-| `COMPOSE_PROFILES` | empty | `caddy` runs the Caddy container |
-| `RACKPATH_HOSTNAME` | | Caddy: the name or IP address its certificate is for |
-| `RACKPATH_HTTPS_PORT`, `RACKPATH_HTTP_PORT` | `443`, `80` | Caddy's ports (HTTP redirects to HTTPS) |
-| `RACKPATH_PUBLIC_URL` | the request's address | The address people use, for invitation links and report QR codes |
-| `RACKPATH_COOKIE_SECURE` | `false` | `true` when Rackpath is reached over HTTPS |
-| `RACKPATH_TRUST_PROXY` | `false` | `true` behind a reverse proxy that sets `X-Forwarded-For`; the last entry (the one the proxy added) is used |
-| `RACKPATH_AUDIT_RETENTION_DAYS` | keep forever | Delete change history older than this |
+| Read this | For |
+|---|---|
+| [Install](docs/guide/installation.md) | Ways to install, HTTPS, settings, moving from v1 |
+| [First steps](docs/guide/first-steps.md) | Your account, projects, and how codes work |
+| [Sites, racks and devices](docs/guide/places-and-devices.md) | Sites, buildings, floor plans, racks |
+| [Ports and cabling](docs/guide/cabling.md) | Connecting ports and tracing cables |
+| [IP addresses](docs/guide/ip-addresses.md) | Prefixes, DHCP pools, the address map |
+| [VLANs and Wi-Fi](docs/guide/vlans-and-wifi.md) | VLANs, Wi-Fi networks and a port's VLANs |
+| [Templates and power](docs/guide/templates-and-power.md) | Ready-made models, port layouts, power and UPS runtime |
+| [Integrations](docs/guide/integrations.md) | UniFi, Zabbix, Windows DHCP/DNS and CSV files |
+| [Network discovery](docs/guide/discovery.md) | Finding devices nobody documented |
+| [Users and permissions](docs/guide/users-and-permissions.md) | Roles, invitations and limited access |
+| [Reports, exports and moves](docs/guide/reports-and-moves.md) | PDF, CSV, diagrams, moving things |
+| [Backups and updates](docs/guide/backups-and-updates.md) | What to back up, restoring, updating |
+| [Changelog](CHANGELOG.md) | What's new in each version |
+| [Troubleshooting](docs/guide/troubleshooting.md) | Common problems and what to check |
+| [api-rs/README.md](api-rs/README.md) | The server, its API and the security model |
 
-All settings are in [api-rs/README.md](api-rs/README.md#settings-environment-variables).
-
-### HTTPS
-
-The install script asks which of these you want:
-
-1. **Caddy with a self-signed certificate.** A Caddy container serves HTTPS
-   on port 443 (HTTP on 80 redirects), with a certificate from Caddy's own
-   certificate authority for the name or IP address you give. Rackpath itself
-   is then published only on `127.0.0.1`. Browsers warn until they trust that
-   authority; to stop the warnings, copy its root certificate out and install
-   it as a trusted root on the computers that use Rackpath (or through Group
-   Policy):
-
-   ```bash
-   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt rackpath-ca.crt
-   ```
-
-2. **Your own reverse proxy** (Nginx Proxy Manager, Traefik, …). Point it at
-   `http://<this server>:<RACKPATH_PORT>` and give it the certificate; the
-   script asks for the HTTPS address people will use. Rackpath trusts the
-   proxy's `X-Forwarded-For`, so let only the proxy reach that port (a
-   firewall rule).
-
-3. **Plain HTTP, for testing only.** Passwords travel unencrypted.
-
-To change later, run `deploy.sh` again (or edit `.env` and
-`docker compose up -d`).
-
-### Backups
-
-Everything is in the `rackpath-data` volume: the database file and uploaded
-floor plans. For a consistent copy while Rackpath runs:
-
-```bash
-docker compose exec rackpath rackpath backup /data/rackpath-backup.db
-```
-
-Keep `.env` (the encryption key) with your backups.
-
-### Updating
-
-From a clone of this repository, as root:
-
-```bash
-sudo ./update.sh
-```
-
-It pulls the latest code (as the clone's owner, so git's ownership check is
-happy), backs up the database, rebuilds, restarts and checks Rackpath answers
-again. It stops without changing anything if you have local edits to the
-code. Options: `--image` pulls the published image instead of building (much
-quicker on a small server), `--no-backup`, `--no-pull`.
-
-Installed with `deploy.sh` (no clone):
-
-```bash
-docker compose pull && docker compose up -d
-```
-
-Database changes are applied automatically at start.
-
-### Data from Rackpath v1
-
-Version 2 replaces v1's Node API, nginx frontend and MariaDB, and starts with
-a fresh database. To bring data from a v1 database into a new, empty v2:
-
-```bash
-export RACKPATH_V1_JWT_SECRET=...   # v1's RACKPATH_JWT_SECRET, for integration secrets
-docker compose exec -e RACKPATH_V1_JWT_SECRET rackpath rackpath import-v1 --from "mysql://rackpath:PASSWORD@v1-host:3306/rackpath" --dry-run
-```
-
-Leave out `--dry-run` to import. Details are in
-[api-rs/README.md](api-rs/README.md#bringing-v1-data-across).
-
-## 🔒 Security
-
-- **Nothing probes your network unless you turn on discovery.** Scanning is
-  off for every prefix until an admin turns it on, and then it only sweeps
-  private IPv4 prefixes of /22 or smaller (never IPv6, never public
-  addresses), one ping per address, 32 at a time, at most hourly on a
-  schedule. SNMP is read-only (no SET anywhere in Rackpath), only sent to
-  private IP addresses you add, and SNMPv3 with encryption is the default;
-  v2c works with a warning. Scans never add documentation: what they find
-  goes to a review list. Every scan, poll and setting change is in the
-  activity log.
-- **Secrets** (integration keys, SNMP communities and SNMPv3 passwords) are
-  encrypted with AES-256-GCM and never sent back to the browser.
-- **No extra container privileges**: pings use unprivileged ICMP sockets
-  (the `net.ipv4.ping_group_range` sysctl in `docker-compose.yml`, which only
-  affects the container's own network namespace); no `NET_RAW` or
-  `NET_ADMIN` capability.
-- **Passwords** are hashed with argon2id. Sign-in attempts are rate limited;
-  two-factor sign-in (TOTP, with recovery codes) can be required for everyone.
-- **Permissions** are checked on the server for every request; what you can't
-  see answers 404.
-- **The Windows DHCP push** uses its own token per integration, stored hashed
-  and shown once.
-- Details: [api-rs/README.md](api-rs/README.md#security-model-phase-1).
-
-## 🛠️ Development
-
-```
-Rackpath/
-├── api-rs/   # The server: Rust (axum, SQLite), API, migrations, tests
-├── web/      # The web app: React + TypeScript (Vite), browser tests
-├── tools/    # Windows DHCP/DNS push script
-├── docs/     # Design notes and screenshots
-└── Dockerfile, docker-compose.yml, deploy.sh, update.sh
-```
-
-- Server: see [api-rs/README.md](api-rs/README.md). `cargo test`,
-  `cargo clippy --all-targets -- -D warnings`, `cargo fmt`, `cargo audit`.
-- Web app: see [web/README.md](web/README.md). `npm run dev` proxies the API
-  to a local server; `node e2e/run.mjs` runs the browser tests against a
-  release build.
-- Database changes always ship with a new numbered migration in
-  `api-rs/migrations/` (see `CLAUDE.md`).
-
-CI runs both test suites on every push, and `docker-publish.yml` publishes
-`ghcr.io/stevy2191/rackpath` from `main`.
-
-## 📄 License
+## License
 
 Rackpath is licensed under the [MIT License](LICENSE).

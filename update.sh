@@ -18,7 +18,7 @@
 #
 # Options:
 #   --image       use ghcr.io/stevy2191/rackpath instead of building (faster;
-#                 the published image is built from main)
+#                 the published image is the latest release)
 #   --no-backup   skip the backup
 #   --no-pull     don't pull new code (rebuild and restart what's checked out)
 # ---------------------------------------------------------------------------

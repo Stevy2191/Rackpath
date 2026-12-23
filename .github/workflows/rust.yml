@@ -3,6 +3,7 @@ name: Rust API (v2)
 on:
   push:
     paths: ["api-rs/**", ".github/workflows/rust.yml"]
+  workflow_call: # the Release workflow
   pull_request:
     paths: ["api-rs/**", ".github/workflows/rust.yml"]
 

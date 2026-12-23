@@ -1,9 +1,10 @@
-// A project's settings: its name, its device types and its tags.
+// Settings: the project's name, device types and tags, and about Rackpath.
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { api } from '../api';
 import { useProject } from '../layout/Shell';
+import { About } from './About';
 import type { DeviceType } from '../types';
 import { Badge, Button, Card, ErrorBox, FormModal, PageHeader, SelectField, Spinner, Table, Tabs, TextArea, TextField, useLoad, useToast } from '../ui';
 import { useDeviceTypes } from './places/common';
@@ -21,15 +22,16 @@ export function useTags(projectId: number) {
 
 export function ProjectSettingsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get('tab') ?? 'general') as 'general' | 'types' | 'tags';
+  const tab = (params.get('tab') ?? 'general') as 'general' | 'types' | 'tags' | 'about';
   return (
     <div>
-      <PageHeader title="Project settings" />
+      <PageHeader title="Settings" />
       <Tabs
         tabs={[
           { id: 'general', label: 'General' },
           { id: 'types', label: 'Device types' },
           { id: 'tags', label: 'Tags' },
+          { id: 'about', label: 'About' },
         ]}
         value={tab}
         onChange={(t) => setParams(t === 'general' ? {} : { tab: t }, { replace: true })}
@@ -38,6 +40,7 @@ export function ProjectSettingsPage() {
         {tab === 'general' && <General />}
         {tab === 'types' && <DeviceTypes />}
         {tab === 'tags' && <Tags />}
+        {tab === 'about' && <About />}
       </div>
     </div>
   );

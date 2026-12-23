@@ -137,6 +137,36 @@ export default function (test, { base, shots }) {
     await snap(page, 'activity');
   });
 
+  test('settings: about Rackpath, its latest version and its GitHub links', async (page) => {
+    const pid = (await (await page.request.get(`${base}/api/projects`)).json())[0].id;
+    const { version } = await (await page.request.get(`${base}/api/about`)).json();
+    await page.goto(`${base}/p/${pid}/settings`);
+    await page.getByRole('tab', { name: 'About' }).click();
+    await page.getByText('Not checked: this is turned off on your server.').waitFor();
+    const answer = async (body) => {
+      await page.unroute('**/api/about/latest');
+      await page.route('**/api/about/latest', (r) => r.fulfill({ json: body }));
+      await page.reload();
+    };
+    await answer({ state: 'current', latest: version });
+    await page.getByText('Up to date').waitFor();
+    await answer({ state: 'failed', latest: null });
+    await page.getByRole('button', { name: 'Try again' }).waitFor();
+    await answer({ state: 'update', latest: '99.1.0' });
+    await page.getByText('Update available').waitFor();
+    const repo = 'https://github.com/Stevy2191/Rackpath';
+    for (const [name, to] of [
+      [/What’s new/, `${repo}/releases/tag/v99.1.0`],
+      ['Request a feature', `${repo}/issues/new?template=feature.yml&version=${version}`],
+      ['Report a bug', `${repo}/issues/new?template=bug.yml&version=${version}`],
+      ['Star on GitHub', repo],
+      [/github\.com\/Stevy2191\/Rackpath/, repo],
+    ])
+      assert.equal(await page.getByRole('link', { name }).getAttribute('href'), to);
+    await snap(page, 'about');
+    await page.unroute('**/api/about/latest');
+  });
+
   test('project settings: tags on devices, and a custom device type', async (page) => {
     await page.goto(`${base}/p/${s.pid}/settings?tab=tags`);
     await page.getByRole('button', { name: 'Add tag' }).click();

@@ -19,3 +19,7 @@ Failure to include a migration file means existing deployments will get 500 erro
 - Permission rules live in `src/domain/permissions.rs` as pure functions; any change to them needs unit tests there.
 - SQL must be literal strings with bound parameters (sqlx enforces this); build dynamic filters with `QueryBuilder`.
 - Every data change writes its audit entry in the same transaction (`audit::record`).
+
+### Releases
+- Add user-visible changes to `CHANGELOG.md`, in plain words, under the next version.
+- To release: set the version in `api-rs/Cargo.toml`, `api-rs/Cargo.lock`, `web/package.json` and `web/package-lock.json`, merge to main, then run the **Release** workflow on main with that version. Release only when the user asks.
