@@ -105,6 +105,28 @@ async fn built_in_templates_make_devices() {
         .await;
     assert!(list["templates"].as_array().unwrap().len() >= 15, "{list}");
 
+    // A real model has its real ports, numbered as printed on it.
+    let max = builtin(&app, &c, s.project, "unifi-usw-pro-max-24-poe").await;
+    let (_, t) = app.get(&c, &format!("/api/templates/{max}")).await;
+    let port = |code: &str| {
+        let all = t["ports"].as_array().unwrap();
+        all.iter().find(|p| p["code"] == code).unwrap().clone()
+    };
+    assert_eq!(t["ports"].as_array().unwrap().len(), 28);
+    assert_eq!(port("8")["row"], port("1")["row"], "all in one row");
+    assert_eq!(port("26")["col"], 43);
+    assert_eq!(port("PSU1")["face"], "rear");
+    // A device takes its name, size and ports from it.
+    let d = post_ok(
+        &app,
+        &c,
+        &format!("/api/projects/{}/devices", s.project),
+        json!({ "template_id": max }),
+    )
+    .await;
+    assert_eq!(d["model"], "USW-Pro-Max-24-PoE");
+    assert_eq!(d["manufacturer"], "Ubiquiti");
+
     let sw = builtin(&app, &c, s.project, "switch-48").await;
     let (_, t) = app.get(&c, &format!("/api/templates/{sw}")).await;
     let codes: Vec<&str> = t["ports"]
@@ -419,6 +441,47 @@ async fn template_edits_keep_cables_and_need_confirmation() {
         .await;
     assert!(log["entries"].as_array().unwrap().len() >= 4);
     let _ = s.room;
+}
+
+/// Backup power stands by: a switch on the mains isn't missing a cord, and
+/// the backup unit isn't carrying half of it.
+#[tokio::test]
+async fn backup_power_is_no_second_mains_cord() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let mut made = Vec::new();
+    for (key, u) in [
+        ("pdu-horizontal-8", 1.0),
+        ("unifi-usp-rps", 3.0),
+        ("unifi-usw-pro-24-poe", 5.0),
+    ] {
+        let t = builtin(&app, &c, s.project, key).await;
+        let d = from_template(&app, &c, &s, t, u).await;
+        let ports = ports_of(&app, &c, id(&d)).await;
+        made.push((id(&d), ports));
+    }
+    let [(pdu, pp), (rps, rp), (sw, sp)] = &made[..] else {
+        unreachable!()
+    };
+    let cord =
+        |a: i64, b: i64| json!({ "kind": "power", "a": { "port_id": a }, "b": { "port_id": b } });
+    post_ok(&app, &c, "/api/connections", cord(pp["1"], sp["PSU1"])).await;
+    for backup in [false, true] {
+        if backup {
+            post_ok(&app, &c, "/api/connections", cord(rp["OUT1"], sp["USP1"])).await;
+        }
+        let (_, all) = app.get(&c, &format!("/api/racks/{}/power", s.rack)).await;
+        let of = |d: i64| {
+            let list = all["devices"].as_array().unwrap();
+            list.iter().find(|x| x["device_id"] == d).unwrap().clone()
+        };
+        assert_eq!(of(*sw)["inlets"], json!({ "total": 1, "used": 1 }));
+        assert_eq!(of(*sw)["warnings"], json!([]), "backup: {backup}");
+        assert_eq!(of(*pdu)["output_w"], 450.0, "all of it");
+        assert_eq!(of(*rps)["output_w"], 0.0);
+        assert_eq!(of(*rps)["outlets"]["used"], i64::from(backup));
+    }
 }
 
 #[tokio::test]

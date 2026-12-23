@@ -154,7 +154,7 @@ export default function (test, { base, shots, allow: ctxAllow }) {
 
   test('port layout: start from a common layout', async (page) => {
     await editor(page, s.plain);
-    await page.getByLabel('Start from a common layout').selectOption(await page.locator('optgroup[label="Built in"] option').filter({ hasText: 'Switch, 24 ports' }).getAttribute('value'));
+    await page.getByLabel('Start from a common layout').selectOption(await page.locator('optgroup[label="General"] option').filter({ hasText: 'Switch, 24 ports' }).getAttribute('value'));
     await block(page, 'front', '24').waitFor();
     await page.getByRole('button', { name: 'Undo' }).click();
     await block(page, 'front', '24').waitFor({ state: 'detached' });

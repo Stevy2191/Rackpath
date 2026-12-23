@@ -534,6 +534,8 @@ async fn devices(
                 .await?
                 .last_insert_rowid();
                 hierarchy::reindex(conn, Subtree::Device(id)).await?;
+                // Its ports, height and power, if its model is a known one.
+                crate::routes::templates::use_known_model(conn, id).await?;
                 r.c("device").created += 1;
                 r.note(format!(
                     "added device {code} ({})",

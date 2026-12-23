@@ -20,6 +20,7 @@ use super::{
     mac, text, Covers, Snapshot, SrcDevice, SrcLease, SrcNetwork, SrcReservation, SrcWlan,
 };
 use crate::domain::ip::{parse_cidr, Addr, Cidr};
+use crate::domain::unifi_models;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum App {
@@ -235,7 +236,8 @@ fn device_type(t: &str) -> &'static str {
     }
 }
 
-/// Network devices (stat/device or the v2 device list).
+/// Network devices (stat/device or the v2 device list). Rack models that
+/// Rackpath knows get the name people know them by, instead of a code.
 pub fn map_devices(v: &Value) -> Vec<SrcDevice> {
     list(v)
         .iter()
@@ -243,6 +245,11 @@ pub fn map_devices(v: &Value) -> Vec<SrcDevice> {
             let m = s(d, "mac").or(s(d, "macAddress")).and_then(|m| mac(&m));
             let id = m.clone().or(s(d, "_id")).or(s(d, "id"))?;
             let ip = s(d, "ip").or(s(d, "ipAddress"));
+            let model = text(s(d, "model_name").or(s(d, "model")).as_deref(), 100);
+            let known = [s(d, "model"), model.clone()]
+                .iter()
+                .flatten()
+                .find_map(|m| unifi_models::find(m));
             Some(SrcDevice {
                 external_id: id,
                 name: text(
@@ -253,11 +260,16 @@ pub fn map_devices(v: &Value) -> Vec<SrcDevice> {
                     255,
                 ),
                 hostname: text(s(d, "hostname").as_deref(), 255),
-                type_key: device_type(&s(d, "type").unwrap_or_default()).to_string(),
+                type_key: known
+                    .map_or_else(
+                        || device_type(&s(d, "type").unwrap_or_default()),
+                        |k| k.device_type,
+                    )
+                    .to_string(),
                 mac: m,
                 ips: ip.into_iter().collect(),
-                manufacturer: Some("Ubiquiti".into()),
-                model: text(s(d, "model_name").or(s(d, "model")).as_deref(), 100),
+                manufacturer: Some(unifi_models::MAKER.into()),
+                model: known.map(|k| k.sku.to_string()).or(model),
                 serial: text(s(d, "serial").or(s(d, "serialNumber")).as_deref(), 100),
                 firmware: text(s(d, "version").or(s(d, "firmwareVersion")).as_deref(), 100),
                 external_url: None,

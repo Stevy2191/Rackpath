@@ -596,3 +596,35 @@ async fn checking_a_harmless_change_waits_for_nobody() {
     );
     drop(busy);
 }
+
+/// A device without a height, not in a rack yet, takes the height that comes
+/// with the layout; one that has a height keeps it.
+#[tokio::test]
+async fn a_layout_brings_a_height_when_there_is_none() {
+    let app = spawn().await;
+    let c = app.owner().await;
+    let s = site(&app, &c).await;
+    let t = builtin(&app, &c, s.project, "unifi-unvr-pro").await;
+    let (_, t) = app.get(&c, &format!("/api/templates/{t}")).await;
+    for (had, want) in [(None, 2.0), (Some(4), 4.0)] {
+        let d = post_ok(
+            &app,
+            &c,
+            &format!("/api/projects/{}/devices", s.project),
+            json!({ "device_type": "nvr", "u_height": had, "placement": { "type": "unplaced" } }),
+        )
+        .await;
+        let url = format!("/api/devices/{}/layout", id(&d));
+        let (_, l) = app.get(&c, &url).await;
+        let mut template = l["template"].clone();
+        template["port_groups"] = t["port_groups"].clone();
+        template["u_height"] = json!(2);
+        let body = json!({ "template": template, "scope": "device", "version": l["version"] });
+        let (st, v) = app.send(&c, Method::PUT, &url, body).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        let (_, d) = app.get(&c, &format!("/api/devices/{}", id(&d))).await;
+        assert_eq!(d["u_height"], want);
+        let (_, l) = app.get(&c, &url).await;
+        assert_eq!(l["template"]["u_height"], want);
+    }
+}

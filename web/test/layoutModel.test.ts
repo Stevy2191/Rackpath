@@ -1,12 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PortGroup, TemplateIn } from '../src/types.ts';
-import { add, blockCount, generate, move, open, patch, problem, remove, resize, startFrom, toTemplate, undo } from '../src/pages/places/rack/layoutModel.ts';
+import { add, blockCount, generate, isPowerGroup, move, open, patch, problem, remove, resize, startFrom, toTemplate, undo } from '../src/pages/places/rack/layoutModel.ts';
 
 const grid = { rows: 2, cols: 48 };
 const g = (m: Partial<PortGroup>): PortGroup => ({ face: 'front', grid_row: 0, grid_col: 0, rows: 2, cols: 4, prefix: '', connector: 'RJ45', ...m });
 const tpl = (port_groups: PortGroup[], more: Partial<TemplateIn> = {}): TemplateIn => ({ name: 'T', device_type: 'switch', u_height: 1, port_groups, port_overrides: [], elements: [], ...more });
 const codes = (d: ReturnType<typeof open>, i: number) => generate(d.blocks).filter((p) => p.group === i).map((p) => p.code);
+
+test('power sockets of every kind are drawn as power', () => {
+  for (const connector of ['C14', 'C6', 'USB-C', 'USB-C outlet', 'USP Connect', 'USP Connect outlet', 'NEMA 5-15R', 'DC']) assert.ok(isPowerGroup(g({ connector })), connector);
+  for (const connector of ['RJ45', 'SFP28', 'QSFP28', null]) assert.ok(!isPowerGroup(g({ connector })), String(connector));
+});
 
 test('numbers follow the server: front first, then by column, then row', () => {
   // The same case as row_major_and_shared_prefixes in domain/templates.rs.
@@ -116,4 +121,13 @@ test('a new block skips the names of ports that are not in the layout', () => {
   const d = add(open(tpl([g({ cols: 12 })])), 'network', grid, ['25', 'X9'])!;
   assert.equal(codes(d, 1)[0], '26');
   assert.equal(codes(add(d, 'fibre', grid, ['25', 'X9'])!, 2)[0], 'X10');
+});
+
+test('a device without a height takes that of the layout, until undone', () => {
+  const none = open(tpl([], { u_height: null }));
+  const two = startFrom(none, tpl([g({})], { u_height: 2 }), { rows: 8, cols: 48 })!;
+  assert.equal(toTemplate(two).u_height, 2);
+  assert.deepEqual(toTemplate(undo(two)), toTemplate(none));
+  const own = startFrom(open(tpl([])), tpl([g({})], { u_height: 2 }), grid)!;
+  assert.equal(toTemplate(own).u_height, 1);
 });

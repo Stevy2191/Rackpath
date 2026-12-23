@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FACE_W, U_H, drawnDevices, drawnPorts, facing, notDrawn, shelfItems, uAt, uLabel } from '../src/pages/places/rack/geometry.ts';
+import { FACE_W, U_H, drawnDevices, drawnPorts, facing, notDrawn, noteFits, shelfItems, uAt, uLabel } from '../src/pages/places/rack/geometry.ts';
 import { dev, port, rack } from './helpers.ts';
 
 const place = (face: string, reversed = false) => ({ type: 'rack', rack_id: 1, u: 1, face, mount: 'full_width', reversed }) as Parameters<typeof facing>[0];
@@ -35,6 +35,16 @@ test('two devices back to back: each side shows the one mounted there', () => {
   const names = (v: 'front' | 'rear') => drawnDevices(rack(10), ds, [], v).map((d) => d.device.name);
   assert.deepEqual(names('front'), ['Front one']);
   assert.deepEqual(names('rear'), ['Back one']);
+});
+
+test('the note makes way for sockets in the middle', () => {
+  const socket = (col: number) => port(2, 1, 'OUT1', 0, col, { face: 'rear', medium: 'power', connector: 'C13' });
+  const fits = (col: number) => {
+    const ps = [port(1, 1, '1', 1, 44), socket(col)];
+    const [d] = drawnDevices(rack(10), [dev(1, 'A', 3)], ps, 'rear');
+    return noteFits(d, drawnPorts(d, ps), 11);
+  };
+  assert.deepEqual([5, 24, 42].map(fits), [true, false, true]);
 });
 
 test('no note when a device has no network ports at all', () => {

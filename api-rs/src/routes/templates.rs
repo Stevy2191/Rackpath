@@ -42,6 +42,7 @@ use crate::domain::media::{self, CableType, Connector};
 use crate::domain::permissions::{Action, Chain};
 use crate::domain::rack::{check_fit, height_to_half, Face as RackFace, Mount, Slot};
 use crate::domain::templates::{self as tpl, grid_for, Face, Generated, Group, Numbering};
+use crate::domain::unifi_models;
 use crate::error::{AppError, AppResult};
 use crate::hierarchy::{self, Subtree};
 use crate::middleware::RequestCtx;
@@ -755,7 +756,20 @@ fn can_edit(current: &CurrentUser, row: &TemplateRow) -> AppResult<i64> {
 /// Templates that ship with Rackpath. Seeded once each (by key); later
 /// releases can add more, and changing one here never touches existing
 /// projects' devices.
-fn builtins() -> Vec<(&'static str, Value)> {
+fn builtins() -> Vec<(String, Value)> {
+    generic()
+        .into_iter()
+        .map(|(key, def)| (key.to_string(), def))
+        .chain(
+            unifi_models::models()
+                .iter()
+                .map(|m| (m.key(), m.template())),
+        )
+        .collect()
+}
+
+/// Layouts for no model in particular.
+fn generic() -> Vec<(&'static str, Value)> {
     let curve = |pts: &[(f64, f64)]| -> Value {
         json!(pts
             .iter()
@@ -928,7 +942,7 @@ pub async fn seed_builtins(pool: &sqlx::SqlitePool) -> AppResult<()> {
     for (key, def) in builtins() {
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT id FROM device_templates WHERE builtin_key = ?")
-                .bind(key)
+                .bind(&key)
                 .fetch_optional(&mut *tx)
                 .await?;
         if exists.is_some() {
@@ -939,7 +953,7 @@ pub async fn seed_builtins(pool: &sqlx::SqlitePool) -> AppResult<()> {
         let p = prepare(&mut tx, None, input)
             .await
             .map_err(|e| AppError::internal(format!("built-in template {key}: {e:?}")))?;
-        store(&mut tx, None, None, Some(key), &p).await?;
+        store(&mut tx, None, None, Some(&key), &p).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -963,6 +977,83 @@ pub async fn instantiate(
         save_device_power(conn, device_id, &p.power).await?;
     }
     Ok(p.ports.len())
+}
+
+/// The built-in layout of a device's model, when Rackpath knows the model.
+async fn known_model(
+    conn: &mut SqliteConnection,
+    device_id: i64,
+) -> AppResult<Option<(i64, &'static unifi_models::Model)>> {
+    let (maker, model): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT manufacturer, model FROM devices WHERE id = ?")
+            .bind(device_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let theirs = maker.is_none_or(|m| {
+        let m = m.to_lowercase();
+        m.contains("ubiquiti") || m.contains("unifi")
+    });
+    let Some(known) = model
+        .filter(|_| theirs)
+        .and_then(|m| unifi_models::find(&m))
+    else {
+        return Ok(None);
+    };
+    let id: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM device_templates WHERE builtin_key = ?")
+            .bind(known.key())
+            .fetch_optional(conn)
+            .await?;
+    Ok(id.map(|id| (id, known)))
+}
+
+/// Gives a new device, still without ports and a place, the layout of its
+/// model. Does nothing when the model isn't known or the type differs.
+pub(crate) async fn use_known_model(conn: &mut SqliteConnection, device_id: i64) -> AppResult<()> {
+    let Some((template_id, known)) = known_model(conn, device_id).await? else {
+        return Ok(());
+    };
+    let type_key: String = sqlx::query_scalar(
+        "SELECT t.key FROM devices d JOIN device_types t ON t.id = d.device_type_id WHERE d.id = ?",
+    )
+    .bind(device_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if type_key != known.device_type {
+        return Ok(());
+    }
+    let (row, p) = load_prepared(conn, template_id).await?;
+    sqlx::query(
+        "UPDATE devices SET template_id = ?, template_version = ?, u_height_half = ? WHERE id = ?",
+    )
+    .bind(row.id)
+    .bind(row.version)
+    .bind(p.u_half)
+    .bind(device_id)
+    .execute(&mut *conn)
+    .await?;
+    instantiate(conn, device_id, &p).await?;
+    Ok(())
+}
+
+/// A layout to offer for a device: its model is a known one, but it has no
+/// layout yet, or a built-in one for no model in particular.
+pub(crate) async fn suggested(
+    conn: &mut SqliteConnection,
+    device_id: i64,
+) -> AppResult<Option<(i64, &'static str)>> {
+    let Some((template_id, known)) = known_model(conn, device_id).await? else {
+        return Ok(None);
+    };
+    let open: bool = sqlx::query_scalar(
+        "SELECT d.template_id IS NULL OR (t.project_id IS NULL AND t.id <> ?)
+         FROM devices d LEFT JOIN device_templates t ON t.id = d.template_id WHERE d.id = ?",
+    )
+    .bind(template_id)
+    .bind(device_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(open.then_some((template_id, known.sku)))
 }
 
 /// What a template change did (or would do) to one device.

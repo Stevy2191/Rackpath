@@ -7,6 +7,7 @@ import { useProject } from '../../layout/Shell';
 import { link } from '../../links';
 import type { Template, TemplateSummary } from '../../types';
 import { Badge, Button, ErrorBox, FormModal, PageHeader, SelectField, Spinner, Table, TextField, useLoad, useToast } from '../../ui';
+import { byBrand } from '../devices/modelSearch.ts';
 import { num, useDeviceTypes, useForm } from '../places/common';
 
 export function TemplatesPage() {
@@ -76,8 +77,13 @@ export function TemplatesPage() {
             list_(own)
           )}
           <details className="more" open={own.length === 0}>
-            <summary>Built-in templates ({builtins.length}): switches, patch panels, servers, UPSes and more. Make a copy to change one.</summary>
-            {list_(builtins)}
+            <summary>Built-in templates ({builtins.length}): real models by brand, and general ones. Make a copy to change one.</summary>
+            {byBrand(builtins).map((g) => (
+              <section key={g.brand}>
+                <h3>{g.brand}</h3>
+                {list_(g.items)}
+              </section>
+            ))}
           </details>
         </>
       )}

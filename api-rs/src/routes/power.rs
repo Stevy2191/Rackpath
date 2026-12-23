@@ -296,6 +296,10 @@ async fn load_project(conn: &mut SqliteConnection, project_id: i64) -> AppResult
         if matches!(plug.family, PlugFamily::Battery | PlugFamily::Dc) {
             continue;
         }
+        // Backup power stands by; it's no second mains cord.
+        if plug.family == PlugFamily::Usp && !plug.outlet {
+            continue;
+        }
         let c = counts.entry(device).or_default();
         if plug.outlet {
             c.outlets += 1;
@@ -348,7 +352,9 @@ async fn load_project(conn: &mut SqliteConnection, project_id: i64) -> AppResult
                     let ups_a = specs.get(&da).is_some_and(|s| s.runtime_curve.is_some());
                     let (ups, ebm) = if ups_a { (da, db) } else { (db, da) };
                     batteries.entry(ups).or_default().push(ebm);
-                } else if x.family != PlugFamily::Dc && x.outlet != y.outlet {
+                } else if !matches!(x.family, PlugFamily::Dc | PlugFamily::Usp)
+                    && x.outlet != y.outlet
+                {
                     let (source, load) = if x.outlet { (da, db) } else { (db, da) };
                     graph.feeds.push(Feed {
                         connection_id: cid,

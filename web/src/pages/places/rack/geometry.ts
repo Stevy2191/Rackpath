@@ -94,6 +94,15 @@ export function drawnDevices(rack: Rack, devices: Device[], ports: ListedPort[],
   return all.filter((d) => d.mountedHere || !here.some((h) => overlap(h.box, d.box)));
 }
 
+/** Whether the note, in the middle of the room beside the name, stays clear
+ * of the ports (power sockets, mostly) that are drawn there. */
+export function noteFits(d: DrawnDevice, ports: DrawnPort[], size: number): boolean {
+  const start = NAME_W * (d.box.w / FACE_W);
+  const middle = d.box.x + (start + d.box.w) / 2;
+  const half = ((d.note?.length ?? 0) * size * 0.6) / 2;
+  return !ports.some((p) => p.box.x < middle + half && p.box.x + p.box.w > middle - half);
+}
+
 /** Runs of neighbouring columns that hold ports, per U: a run with a single
  * row of ports is drawn in the middle of the U. */
 function singleRuns(ports: ListedPort[]): (u: number, col: number) => boolean {
