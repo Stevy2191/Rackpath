@@ -3,6 +3,7 @@ name: Web app (v2)
 on:
   push:
     paths: ["web/**", "api-rs/**", ".github/workflows/web.yml"]
+  workflow_call: # the Release workflow
   pull_request:
     paths: ["web/**", "api-rs/**", ".github/workflows/web.yml"]
 

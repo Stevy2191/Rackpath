@@ -44,9 +44,8 @@ Set `RACKPATH_PUBLIC_URL` to the address people use.
 ## Updating
 
 **I pulled, but nothing changed.**
-The published image is built from `main` a few minutes after each change.
-Wait and pull again. `docker compose exec rackpath rackpath version` shows
-what's running.
+The published image only changes when a new version is released. Compare the
+two versions under **Settings → About**.
 
 **update.sh stops: "These files have local changes".**
 Someone edited files in the clone. See them with `git status`; keep them

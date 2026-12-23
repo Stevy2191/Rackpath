@@ -1,0 +1,17 @@
+name: Request a feature
+description: An idea for Rackpath, or a device model you'd like a ready-made layout for.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Rackpath version
+      description: Filled in for you by Settings > About > Request a feature.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like
+      description: What you're trying to do, and how Rackpath could help. For a device layout, give its model number. This page is public. Leave out host names, addresses, passwords, keys, and logs or screenshots that show them.
+    validations:
+      required: true

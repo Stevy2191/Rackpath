@@ -9,6 +9,7 @@ use crate::auth::ratelimit::RateLimiter;
 use crate::config::Config;
 use crate::discovery::net::{Network, RealNetwork};
 use crate::domain::crypto::SecretBox;
+use crate::routes::about::LatestRelease;
 
 #[derive(Clone)]
 pub struct AppState(Arc<Inner>);
@@ -22,6 +23,8 @@ pub struct Inner {
     pub network: Arc<dyn Network>,
     /// Discovery runs one sweep or SNMP poll at a time.
     pub discovery_lock: Arc<tokio::sync::Mutex<()>>,
+    /// The newest release, as last looked up for the About page.
+    pub latest_release: tokio::sync::Mutex<Option<LatestRelease>>,
 }
 
 impl AppState {
@@ -38,6 +41,7 @@ impl AppState {
             limiter: RateLimiter::default(),
             network,
             discovery_lock: Arc::new(tokio::sync::Mutex::new(())),
+            latest_release: tokio::sync::Mutex::new(None),
         }))
     }
 }

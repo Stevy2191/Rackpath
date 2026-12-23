@@ -123,6 +123,8 @@ Settings live in `.env` next to `docker-compose.yml`. After changing one, run
 | `RACKPATH_PUBLIC_URL` | | The address people use; used in invitation links and report QR codes |
 | `RACKPATH_COOKIE_SECURE` | `false` | `true` when reached over HTTPS |
 | `RACKPATH_TRUST_PROXY` | `false` | `true` behind a reverse proxy |
+| `IMAGE_TAG` | `latest` | The Docker image to run: `latest` (the newest release), a version such as `2.1.0`, or `edge` (every change, before it's released) |
+| `RACKPATH_UPDATE_CHECK` | `true` | `false` stops **Settings → About** from asking GitHub for the latest version |
 | `RACKPATH_AUDIT_RETENTION_DAYS` | forever | Delete change history older than this many days |
 
 The install script sets the ones for HTTPS together, so to change that choice

@@ -60,7 +60,7 @@ docker build -t rackpath .
 docker run -p 8080:8080 -v rackpath-data:/data -e RACKPATH_ENCRYPTION_KEY=... rackpath
 ```
 
-The published image is `ghcr.io/stevy2191/rackpath` (built from `main`); the
+The published image is `ghcr.io/stevy2191/rackpath` (`latest` is the newest release, `edge` the newest code on `main`); the
 [install guide](../docs/guide/installation.md) covers installing it with Compose.
 
 ### Settings (environment variables)
@@ -76,6 +76,7 @@ The published image is `ghcr.io/stevy2191/rackpath` (built from `main`); the
 | `RACKPATH_COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
 | `RACKPATH_TRUST_PROXY` | `false` | Take the client IP from the last `X-Forwarded-For` entry, the one your proxy added (only behind your own reverse proxy, with Rackpath's port reachable only by it) |
 | `RACKPATH_AUDIT_RETENTION_DAYS` | keep forever | Delete change history older than this |
+| `RACKPATH_UPDATE_CHECK` | `true` | `false`: **Settings → About** never asks GitHub for the latest version |
 | `RACKPATH_LOG` | `info` | Log filter, e.g. `debug` |
 
 The process refuses to start with a missing or malformed required setting.

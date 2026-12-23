@@ -52,6 +52,12 @@ has no shell, so a small throwaway container does the copy:
 
 ## Updating
 
+**Settings → About** shows the version you're running and the latest one.
+[The releases](https://github.com/Stevy2191/Rackpath/releases) say what's new
+in each. Rackpath's server asks GitHub for the latest version only when
+someone opens that page, at most once an hour, and sends nothing about you or
+your network. `RACKPATH_UPDATE_CHECK=false` in `.env` turns it off.
+
 ### Installed from a clone (`update.sh`)
 
 ```bash
@@ -59,11 +65,11 @@ cd Rackpath
 sudo ./update.sh
 ```
 
-It pulls the latest code, **backs up the database first**, rebuilds,
+It pulls the latest code, which can be newer than the latest release, **backs up the database first**, rebuilds,
 restarts and checks Rackpath answers again. It stops without changing
 anything if you have local edits. Options:
 
-- `--image`: use the published image instead of building (much quicker);
+- `--image`: use the latest release's image instead of building (much quicker);
 - `--no-backup`: skip the backup;
 - `--no-pull`: rebuild and restart what's checked out.
 
@@ -89,5 +95,9 @@ Running `deploy.sh` again also does this and keeps your settings.
 New versions update the database by themselves when they start. Updates
 are one-way, so take a backup first (`update.sh` does).
 
-The published image is rebuilt from `main` a few minutes after each change.
-If `docker compose pull` brings nothing new, wait and try again.
+### Staying on a version, or going back
+
+`latest` is the newest release. To stay on one version, set `IMAGE_TAG=2.1.0`
+in `.env` and run `docker compose up -d`. To go back to an older version, also
+restore the backup you took before updating: an older Rackpath won't start on a
+database that a newer one has changed. `IMAGE_TAG=edge` follows every change before it's released.

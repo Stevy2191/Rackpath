@@ -27,7 +27,7 @@ const port = 20000 + Math.floor(Math.random() * 1000);
 const base = `http://127.0.0.1:${port}`;
 const data = mkdtempSync(join(tmpdir(), 'rackpath-shots-'));
 const server = spawn(join(root, 'api-rs/target/release/rackpath'), ['serve'], {
-  env: { ...process.env, RACKPATH_ENCRYPTION_KEY: '07'.repeat(32), RACKPATH_DATA_DIR: data, RACKPATH_BIND: `127.0.0.1:${port}`, RACKPATH_WEB_DIR: join(root, 'web/dist'), RACKPATH_LOG: 'warn' },
+  env: { ...process.env, RACKPATH_ENCRYPTION_KEY: '07'.repeat(32), RACKPATH_DATA_DIR: data, RACKPATH_BIND: `127.0.0.1:${port}`, RACKPATH_WEB_DIR: join(root, 'web/dist'), RACKPATH_LOG: 'warn', RACKPATH_UPDATE_CHECK: 'false' },
 });
 const first = await new Promise((resolve, reject) => {
   let log = '';

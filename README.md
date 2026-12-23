@@ -8,7 +8,7 @@ where on drawings that look like your real equipment.
 
 [![Rust API](https://github.com/Stevy2191/Rackpath/actions/workflows/rust.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Rackpath/actions/workflows/rust.yml)
 [![Web app](https://github.com/Stevy2191/Rackpath/actions/workflows/web.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Rackpath/actions/workflows/web.yml)
-![Version: 2.0.0](https://img.shields.io/badge/version-2.0.0-4adede)
+[![Release](https://img.shields.io/github/v/release/Stevy2191/Rackpath)](https://github.com/Stevy2191/Rackpath/releases/latest)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 ![A rack in Rackpath, with one port selected and its cable traced to the PC at the other end](docs/screenshots/main.png)
@@ -116,7 +116,7 @@ cd Rackpath
 sudo ./update.sh
 ```
 
-This builds the Docker image from the code and starts it; run it again to update. To work
+This builds the Docker image from the newest code and starts it; run it again to update. To work
 on the code, see **[api-rs/README.md](api-rs/README.md)** (the server, in Rust) and
 **[web/README.md](web/README.md)** (the web app, in React and TypeScript).
 
@@ -136,6 +136,7 @@ on the code, see **[api-rs/README.md](api-rs/README.md)** (the server, in Rust) 
 | [Users and permissions](docs/guide/users-and-permissions.md) | Roles, invitations and limited access |
 | [Reports, exports and moves](docs/guide/reports-and-moves.md) | PDF, CSV, diagrams, moving things |
 | [Backups and updates](docs/guide/backups-and-updates.md) | What to back up, restoring, updating |
+| [Changelog](CHANGELOG.md) | What's new in each version |
 | [Troubleshooting](docs/guide/troubleshooting.md) | Common problems and what to check |
 | [api-rs/README.md](api-rs/README.md) | The server, its API and the security model |
 

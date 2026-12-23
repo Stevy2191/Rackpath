@@ -2,6 +2,7 @@
 //! permissions with the pure engine in `domain::permissions`, and writes its
 //! audit entry in the same transaction as the change.
 
+pub mod about;
 pub mod account;
 pub mod audit_log;
 pub mod auth;
@@ -347,6 +348,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/projects/{id}/ipam/warnings", get(ipam::warnings))
         // Search
+        .route("/api/about", get(about::about))
+        .route("/api/about/latest", get(about::latest))
         .route("/api/search", get(search::search))
         // Change history
         .route("/api/audit", get(audit_log::list))

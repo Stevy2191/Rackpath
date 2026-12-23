@@ -37,6 +37,7 @@ const server = spawn(bin, ['serve'], {
     RACKPATH_BIND: `127.0.0.1:${port}`,
     RACKPATH_WEB_DIR: join(here, '../dist'),
     RACKPATH_LOG: 'warn',
+    RACKPATH_UPDATE_CHECK: 'false', // tests never ask GitHub
   },
 });
 const password = await new Promise((resolve, reject) => {

@@ -1,3 +1,5 @@
+# The image of the newest code on main, tagged edge. Releases (latest and the
+# version numbers) come from release.yml.
 name: Build and publish Docker images
 
 on:
@@ -35,7 +37,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/rackpath
           tags: |
-            type=raw,value=latest
+            type=raw,value=edge
             type=sha,format=short
 
       - name: Build and push image

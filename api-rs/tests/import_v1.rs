@@ -58,6 +58,7 @@ fn config(app: &TestApp) -> Config {
         trust_proxy: false,
         audit_retention_days: None,
         web_dir: app.dir.path().join("web"),
+        release_api: None,
     }
 }
 

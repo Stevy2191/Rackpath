@@ -27,6 +27,19 @@ pub async fn spawn() -> TestApp {
 pub async fn spawn_with_network(
     network: std::sync::Arc<dyn rackpath::discovery::net::Network>,
 ) -> TestApp {
+    start(network, None).await
+}
+
+/// Starts a server that asks `release_api` for the newest release.
+pub async fn spawn_with_releases(release_api: &str) -> TestApp {
+    let network = std::sync::Arc::new(rackpath::discovery::net::RealNetwork);
+    start(network, Some(release_api.to_string())).await
+}
+
+async fn start(
+    network: std::sync::Arc<dyn rackpath::discovery::net::Network>,
+    release_api: Option<String>,
+) -> TestApp {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
         data_dir: dir.path().to_path_buf(),
@@ -38,6 +51,7 @@ pub async fn spawn_with_network(
         trust_proxy: false,
         audit_retention_days: None,
         web_dir: dir.path().join("web"),
+        release_api,
     };
     let pool = db::connect(&config.database_path).await.unwrap();
     db::migrate(&pool).await.unwrap();
@@ -74,6 +88,7 @@ pub async fn spawn_on(db_file: &std::path::Path, owner_password: &str) -> TestAp
         trust_proxy: false,
         audit_retention_days: None,
         web_dir: dir.path().join("web"),
+        release_api: None,
     };
     let pool = db::connect(&db_path).await.unwrap();
     db::migrate(&pool).await.unwrap();

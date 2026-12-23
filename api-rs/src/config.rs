@@ -27,6 +27,9 @@ pub struct Config {
     pub audit_retention_days: Option<u32>,
     /// The built web app (index.html and assets/). Missing: API only.
     pub web_dir: PathBuf,
+    /// Where the About page asks for the newest release: GitHub's API, or
+    /// None when RACKPATH_UPDATE_CHECK is false.
+    pub release_api: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -106,6 +109,8 @@ impl Config {
             public_url,
             trust_proxy: env_bool("RACKPATH_TRUST_PROXY", false)?,
             audit_retention_days,
+            release_api: env_bool("RACKPATH_UPDATE_CHECK", true)?
+                .then(|| "https://api.github.com".to_string()),
         })
     }
 }

@@ -27,6 +27,8 @@ services:
       # true when a reverse proxy sets X-Forwarded-For.
       RACKPATH_TRUST_PROXY: ${RACKPATH_TRUST_PROXY:-false}
       RACKPATH_AUDIT_RETENTION_DAYS: ${RACKPATH_AUDIT_RETENTION_DAYS:-}
+      # false: Settings > About never asks GitHub for the latest version.
+      RACKPATH_UPDATE_CHECK: ${RACKPATH_UPDATE_CHECK:-true}
       RACKPATH_LOG: ${RACKPATH_LOG:-info}
     volumes:
       - rackpath-data:/data
