@@ -63,6 +63,35 @@ export default function (test, { base, shots }) {
     await page.locator(`.rack-device[data-device="${d.code}"] .rack-port[data-port="26"]`).waitFor();
   });
 
+  test('models: a work switch, plain or with its uplink module', async (page) => {
+    await page.goto(`${base}/p/${s.pid}/racks/${s.rack}`);
+    await page.getByRole('button', { name: 'Add a device at U5' }).click();
+    await page.getByRole('button', { name: 'A new device' }).click();
+    const dlg = page.getByRole('dialog');
+    const find = dlg.getByLabel('Find a model');
+    await find.fill('c9300-48p');
+    const found = dlg.getByRole('listbox', { name: 'Models' }).getByRole('option');
+    assert.equal(await found.count(), 3);
+    assert.match(await found.first().innerText(), /Catalyst 9300-48P \(C9300-48P\)/);
+    for (const [text, model] of [['fortiswitch 2048', /FS-2048F/], ['fortigate 200f', /FG-200F/], ['WS-C4500X-16', /WS-C4500X-16SFP\+/]]) {
+      await find.fill(text);
+      assert.match(await found.first().innerText(), model);
+    }
+    await find.fill('c9300-48p 8 10g');
+    await found.first().click();
+    await dlg.getByLabel('Name').fill('Closet');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    const d = (await call(page, 'get', `/api/racks/${s.rack}`)).devices.find((d) => d.name === 'Closet');
+    const { ports } = await call(page, 'get', `/api/devices/${d.id}/ports`);
+    assert.equal(ports.filter((p) => /^TE\d$/.test(p.code)).length, 8);
+    // The two stacking connectors at the back aren't drawn as network jacks.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await page.locator('.rack-drawing use[href="#port-ot0"]').nth(1).waitFor();
+    assert.equal(await page.locator('.rack-drawing use[href="#port-ot0"]').count(), 2);
+    assert.ok((await page.request.delete(`${base}/api/devices/${d.id}`)).ok());
+  });
+
   test('models: a device you already had is offered its layout and keeps its cables', async (page) => {
     const dev = (code, u) => call(page, 'post', `/api/projects/${s.pid}/devices`, { device_type: 'switch', code, manufacturer: 'Ubiquiti', model: 'USW-Pro-24-PoE', placement: { type: 'rack', rack_id: s.rack, u } });
     const [a, b] = [await dev('SW71', 6), await dev('SW72', 4)];

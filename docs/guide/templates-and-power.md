@@ -10,14 +10,31 @@ Open **Templates** in the sidebar.
 
 ### Built-in templates
 
-Rackpath knows nearly 50 **UniFi** rack models (switches, Dream Machines,
-gateways, recorders and power gear) with their ports where they are on the
-device, front and back, and numbered as printed on it. Under **Find a model**
-when you add a device, type part of the name, like "Pro Max 24".
+Rackpath knows the ports of these models: where they are on the device, front
+and back, and numbered as printed on it. Under **Find a model** when you add a
+device, type part of the name, like "Pro Max 24" or "C9300-48P".
 
-Devices imported from UniFi get the layout of their model by themselves. A
-device you already had is never changed: its page offers the layout, and you
-see it in the editor before you save.
+- **UniFi**: nearly 50 rack models (switches, Dream Machines, gateways,
+  recorders and power gear).
+- **Cisco**: Catalyst 9200, 9200L and 9300 with PoE+, 3850-12S, 4500X-16 and
+  three of the 2960X.
+- **Fortinet**: FortiGate 40F, 60F, 100F and 200F; FortiSwitch 148F, 648F and
+  2048F.
+
+A Cisco switch with a slot for an uplink module is listed without a module and
+with common ones. If yours has another module, pick the one without and add its
+ports in the layout editor.
+
+A few things to know:
+
+- The FortiGate 100F has ports 17 to 20 twice, as SFP and as RJ45. The RJ45
+  ones are called T17 to T20.
+- The FortiSwitch 2048F has ports 1 to 48 in three rows. Rackpath shows two,
+  with every six ports in their own place.
+
+Devices imported from UniFi or Zabbix get the layout of their model by
+themselves. A device you already had is never changed: its page offers the
+layout, and you see it in the editor before you save.
 
 There are also general ones: 24/48-port switches, 24/48-port patch
 panels, a 24-port fibre panel, 1U/2U servers, a firewall, 1500 VA and
@@ -113,7 +130,8 @@ A rack's **Power** tab adds it all up per feed:
 
 ## Sources
 
-The UniFi models were drawn by hand from Ubiquiti's published product
-pictures and specifications, and checked against the public-domain (CC0)
+The models were drawn by hand from the makers' published product pictures,
+guides and specifications, and checked against the public-domain (CC0)
 [NetBox device type library](https://github.com/netbox-community/devicetype-library).
-Rackpath contains none of their pictures, and isn't connected to Ubiquiti.
+Rackpath contains none of their pictures, and isn't connected to Ubiquiti,
+Cisco or Fortinet.

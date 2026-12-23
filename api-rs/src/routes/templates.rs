@@ -39,10 +39,10 @@ use crate::cabling;
 use crate::domain::cabling::{Role, Side};
 use crate::domain::device_types::validate_key;
 use crate::domain::media::{self, CableType, Connector};
+use crate::domain::models;
 use crate::domain::permissions::{Action, Chain};
 use crate::domain::rack::{check_fit, height_to_half, Face as RackFace, Mount, Slot};
 use crate::domain::templates::{self as tpl, grid_for, Face, Generated, Group, Numbering};
-use crate::domain::unifi_models;
 use crate::error::{AppError, AppResult};
 use crate::hierarchy::{self, Subtree};
 use crate::middleware::RequestCtx;
@@ -760,11 +760,7 @@ fn builtins() -> Vec<(String, Value)> {
     generic()
         .into_iter()
         .map(|(key, def)| (key.to_string(), def))
-        .chain(
-            unifi_models::models()
-                .iter()
-                .map(|m| (m.key(), m.template())),
-        )
+        .chain(models::models().iter().map(|m| (m.key(), m.template())))
         .collect()
 }
 
@@ -983,19 +979,15 @@ pub async fn instantiate(
 async fn known_model(
     conn: &mut SqliteConnection,
     device_id: i64,
-) -> AppResult<Option<(i64, &'static unifi_models::Model)>> {
+) -> AppResult<Option<(i64, &'static models::Model)>> {
     let (maker, model): (Option<String>, Option<String>) =
         sqlx::query_as("SELECT manufacturer, model FROM devices WHERE id = ?")
             .bind(device_id)
             .fetch_one(&mut *conn)
             .await?;
-    let theirs = maker.is_none_or(|m| {
-        let m = m.to_lowercase();
-        m.contains("ubiquiti") || m.contains("unifi")
-    });
     let Some(known) = model
-        .filter(|_| theirs)
-        .and_then(|m| unifi_models::find(&m))
+        .and_then(|m| models::find(&m))
+        .filter(|k| maker.is_none_or(|m| k.maker.is(&m)))
     else {
         return Ok(None);
     };
@@ -1037,7 +1029,8 @@ pub(crate) async fn use_known_model(conn: &mut SqliteConnection, device_id: i64)
 }
 
 /// A layout to offer for a device: its model is a known one, but it has no
-/// layout yet, or a built-in one for no model in particular.
+/// layout yet, or a built-in one that isn't this model's (with or without a
+/// module in its slot).
 pub(crate) async fn suggested(
     conn: &mut SqliteConnection,
     device_id: i64,
@@ -1046,10 +1039,12 @@ pub(crate) async fn suggested(
         return Ok(None);
     };
     let open: bool = sqlx::query_scalar(
-        "SELECT d.template_id IS NULL OR (t.project_id IS NULL AND t.id <> ?)
+        "SELECT d.template_id IS NULL OR (t.project_id IS NULL AND t.id <> ?
+                AND COALESCE(t.builtin_key, '') NOT LIKE ? || '+%')
          FROM devices d LEFT JOIN device_templates t ON t.id = d.template_id WHERE d.id = ?",
     )
     .bind(template_id)
+    .bind(known.key())
     .bind(device_id)
     .fetch_one(conn)
     .await?;
