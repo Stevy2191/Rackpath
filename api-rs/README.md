@@ -61,7 +61,7 @@ docker run -p 8080:8080 -v rackpath-data:/data -e RACKPATH_ENCRYPTION_KEY=... ra
 ```
 
 The published image is `ghcr.io/stevy2191/rackpath` (built from `main`); the
-root [README](../README.md#-install) covers installing it with Compose.
+[install guide](../docs/guide/installation.md) covers installing it with Compose.
 
 ### Settings (environment variables)
 
